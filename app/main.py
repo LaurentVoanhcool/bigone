@@ -33,16 +33,19 @@ async def home(request: Request):
 
 @app.post("/mission/new")
 async def new_mission(question: str = Form(...), context: str = Form(""),
-                      pages: int = Form(5)):
+                      pages: int = Form(5), casting: str = Form("defaut"),
+                      emission: str = Form("")):
     if not question.strip():
         return RedirectResponse("/", status_code=303)
     pages = max(1, min(config.MAX_PAGES, pages or 5))
     conn = db()
     cur = conn.execute(
-        "INSERT INTO missions(question, context, options, status, phase)"
-        " VALUES (?, ?, ?, 'running', 'reformulation')",
+        "INSERT INTO missions(question, context, options, status, phase,"
+        ' "cast", emission_prompt) VALUES (?, ?, ?, \'running\', \'reformulation\','
+        " ?, ?)",
         (question.strip(), (context or "").strip(),
-         json.dumps({"pages": pages}, ensure_ascii=False)))
+         json.dumps({"pages": pages}, ensure_ascii=False),
+         "IA" if casting == "ia" else None, (emission or "").strip()[:2000]))
     conn.commit()
     mission_id = cur.lastrowid
     log_event(mission_id, "BIGONE", "Question reçue : analyse par l'IA maître")

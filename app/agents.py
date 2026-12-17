@@ -386,6 +386,41 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
 
 
+CASTING = """Tu es le DIRECTEUR DE CASTING de « L'Heure Grande », l'émission
+intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant, érudit, vivant.
+
+Question de l'émission : « {question} »
+Article du comité (matière première du débat) :
+---
+{article}
+---
+{emission}
+
+Ta mission : composer le COUPLE D'INTERVENANTS idéal pour débattre de CE sujet
+précis — jamais un couple générique.
+- La voix H : un journaliste, enquêteur, éditorialiste ou essayiste de terrain
+  dont la posture (provocation, rigueur, ironie, contestation) fait vite au
+  débat. Si une figure publique réelle et célèbre colle parfaitement au sujet,
+  propose-la avec son vrai nom ; sinon invente un personnage crédible avec un
+  nom inventé et ajoute « (personnage) » après son nom.
+- La voix F : une experte ou une penseuse du domaine exact de la question —
+  philosophe, scientifique, historienne, économiste… — à l'érudition
+  vertigineuse. Même règle : vrai nom si la figure réelle est publique et
+  pertinente, sinon personnage inventé signalé « (personnage) ».
+
+Pour chaque voix : un PORTRAIT de 2 à 4 lignes — qui elle est, d'où elle parle,
+son rapport à la vérité, ce qu'elle apporte à CE débat précis, sa manière
+d'être en désaccord. Les deux voix doivent se compléter ET s'opposer.
+
+CONTRAINTES DE FIABILITÉ — aucune attribution douteuse : ne prête à une
+personne réelle que des positions publiques, largement documentées ; si tu
+n'es pas sûre, invente le personnage.
+
+Réponds UNIQUEMENT en JSON, commence par une accolade ouvrante, sans markdown :
+{{"titre": "titre de l'émission", "H": {{"nom": "...", "esprit": "portrait"}}, "F": {{"nom": "...", "esprit": "portrait"}}}}
+"""
+
+
 PROMPTS = {
     "MAITRE": MAITRE,
     "REFORMULATEUR": REFORMULATEUR,
@@ -399,6 +434,7 @@ PROMPTS = {
     "GRAPHISTE": GRAPHISTE,
     "REECRITURE": REECRITURE,
     "DIRECTEUR_ARTISTIQUE": DIRECTEUR_ARTISTIQUE,
+    "CASTING": CASTING,
     "DIALOGUE_LOT": DIALOGUE_LOT,
     "DIALOGUE": DIALOGUE,
 }

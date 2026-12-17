@@ -30,6 +30,87 @@ EMOJIS = {"reseau": "🕸️", "ville": "🏙️", "nature": "🌿", "science": 
           "livre": "📚", "paix": "🕊️", "economie": "📈", "abstrait": "✨"}
 VOICE_STYLE = ("prestige editorial magazine illustration, dramatic lighting, "
                "rich texture, no text in the image")
+DEFAULT_NAMES = {"H": "Julian", "F": "Éléa"}
+
+
+def _cast(camp) -> dict | None:
+    """Casting stocké pour la mission : JSON valide {H:{nom,esprit},F:{...}}."""
+    try:
+        raw = camp["cast"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    if not raw or raw == "IA":
+        return None
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    h, f = data.get("H"), data.get("F")
+    if not (isinstance(h, dict) and isinstance(f, dict)):
+        return None
+    nom_h, nom_f = str(h.get("nom", "")).strip(), str(f.get("nom", "")).strip()
+    if not nom_h or not nom_f:
+        return None
+    return {"H": {"nom": nom_h[:40], "esprit": str(h.get("esprit", ""))[:500]},
+            "F": {"nom": nom_f[:40], "esprit": str(f.get("esprit", ""))[:500]}}
+
+
+def _names(cast: dict | None) -> dict:
+    return {k: (cast or {}).get(k, {}).get("nom", DEFAULT_NAMES[k])
+            for k in ("H", "F")}
+
+
+def _preambule(cast: dict | None, emission: str) -> str:
+    blocs = []
+    if emission:
+        blocs.append("CONSIGNE PARTICULIÈRE DE L'UTILISATEUR SUR L'ÉMISSION "
+                     "(à honorer en priorité, sauf si elle contredit les règles "
+                     "de qualité) :\n" + emission.strip()[:1200])
+    if cast:
+        blocs.append(
+            "CASTING SPÉCIAL DE CETTE ÉMISSION — il REMPLACE les deux voix par "
+            "défaut JULIAN et ÉLÉA, y compris dans leur esprit :\n"
+            f"- Voix H : {cast['H']['nom']} — {cast['H']['esprit']}\n"
+            f"- Voix F : {cast['F']['nom']} — {cast['F']['esprit']}\n"
+            "Utilise exactement ces deux noms et ces deux esprits dans tout "
+            "le dialogue ; le marqueur H/F des scènes reste inchangé.")
+    return "\n\n".join(blocs + [""]) if blocs else ""
+
+
+async def _resolve_cast(mission_id: int, llm, question: str, article: str,
+                        emission: str) -> dict | None:
+    """L'IA propose le couple journaliste × experte adapté à la question."""
+    try:
+        raw = await llm(mission_id, "CASTING", [
+            {"role": "system", "content": agents.get("CASTING").format(
+                question=question, article=article[:5000],
+                emission=emission.strip()[:1200] or "(aucune consigne)")}],
+            max_tokens=900, temperature=0.7)
+        data = extract_json(raw)
+        if isinstance(data, dict) and isinstance(data.get("H"), dict) \
+                and isinstance(data.get("F"), dict):
+            cast = {"titre": str(data.get("titre", ""))[:160],
+                    "H": {"nom": str(data["H"].get("nom", ""))[:40],
+                          "esprit": str(data["H"].get("esprit", ""))[:500]},
+                    "F": {"nom": str(data["F"].get("nom", ""))[:40],
+                          "esprit": str(data["F"].get("esprit", ""))[:500]}}
+            if cast["H"]["nom"] and cast["F"]["nom"]:
+                db().execute("UPDATE missions SET \"cast\" = ? WHERE id = ?",
+                             (json.dumps(cast, ensure_ascii=False), mission_id))
+                db().commit()
+                log_event(mission_id, "CASTING",
+                          f"Couple choisi : {cast['H']['nom']} × {cast['F']['nom']}",
+                          "ok")
+                return cast
+    except Exception as exc:  # noqa: BLE001 — repli sur le casting par défaut
+        log_event(mission_id, "CASTING",
+                  f"Casting IA impossible ({str(exc)[:90]}) → casting par défaut",
+                  "warn")
+    db().execute("UPDATE missions SET \"cast\" = NULL WHERE id = ?", (mission_id,))
+    db().commit()
+    return None
 
 
 def _words(minutes: float = config.ANIM_MINUTES) -> int:
@@ -99,6 +180,7 @@ async def _dialogue(mission_id: int, llm) -> dict:
                              (mission_id,)).fetchone())
     article = camp["article_edited"] or camp["article"] or camp["question"]
     question = camp["question_claire"] or camp["question"]
+    preambule = _preambule(_cast(camp), camp["emission_prompt"] or "")
     words = _words()
     n_scenes = max(MIN_SCENES, words // SCENE_WORDS)
     lot_size = config.DIALOGUE_LOT_SCENES
@@ -112,7 +194,8 @@ async def _dialogue(mission_id: int, llm) -> dict:
         speaker = "F" if debut % 2 == 1 else "H"
         try:
             raw = await llm(mission_id, "SCÉNARISTE", [
-                {"role": "system", "content": agents.get("DIALOGUE_LOT").format(
+                {"role": "system", "content": preambule +
+                 agents.get("DIALOGUE_LOT").format(
                     question=question, article=article[:7000],
                     minutes=config.ANIM_MINUTES, wpm=config.ANIM_WORDS_PER_MINUTE,
                     words=words, n_scenes=n_scenes, debut=debut, fin=fin,
@@ -304,9 +387,10 @@ def _motif_svg(motif: str, accent: str) -> str:
 
 
 def _scene_svg(scene: dict, total: int, question: str,
-               image_rel: str | None = None) -> str:
+               image_rel: str | None = None, names: dict | None = None) -> str:
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
-    name = "Éléa" if scene["speaker"] == "F" else "Julian"
+    noms = names or DEFAULT_NAMES
+    name = noms.get(scene["speaker"], DEFAULT_NAMES[scene["speaker"]])
     texte = scene["texte"]
     font, width, lines = _text_metrics(texte)
     lignes = _wrap(texte, width, lines)
@@ -384,10 +468,18 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
     """Scénario → images IA des scènes clés → SVG lisibles → voix → manifeste.
     Les images de style (générées en avance pendant la production) habillent
     les scènes sans image dédiée."""
-    data = await _dialogue(mission_id, llm)
-    camp = dict(db().execute("SELECT question, question_claire FROM missions"
+    camp = dict(db().execute("SELECT question, question_claire, article,"
+                             ' article_edited, "cast", emission_prompt FROM missions'
                              " WHERE id = ?", (mission_id,)).fetchone())
     question = camp["question_claire"] or camp["question"]
+    if camp["cast"] == "IA":
+        article = camp["article_edited"] or camp["article"] or question
+        cast = await _resolve_cast(mission_id, llm, question, article,
+                                   camp["emission_prompt"] or "")
+    else:
+        cast = _cast(camp)
+    names = _names(cast)
+    data = await _dialogue(mission_id, llm)
     out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
     out_dir.mkdir(parents=True, exist_ok=True)
     _set_export(mission_id, {"state": "none"})
@@ -405,10 +497,11 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
     for s in data["scenes"]:
         svg_path = out_dir / f"scene_{s['n']:03d}.svg"
         svg_path.write_text(
-            _scene_svg(s, total, question, images.get(s["n"])), encoding="utf-8")
+            _scene_svg(s, total, question, images.get(s["n"]), names),
+            encoding="utf-8")
         manifest_scenes.append({
             "n": s["n"], "speaker": s["speaker"],
-            "name": "Éléa" if s["speaker"] == "F" else "Julian",
+            "name": names[s["speaker"]],
             "texte": s["texte"], "motif": s["motif"], "palette": s["palette"],
             "svg": f"mission_{mission_id}/scene_{s['n']:03d}.svg",
             "audio": None,
@@ -425,7 +518,7 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
                   "warn")
     manifest = {"titre": data["titre"], "question": question,
                 "duree_cible_minutes": config.ANIM_MINUTES,
-                "scenes": manifest_scenes}
+                "cast": names, "scenes": manifest_scenes}
     db().execute("UPDATE missions SET animation = ? WHERE id = ?",
                  (json.dumps(manifest, ensure_ascii=False), mission_id))
     db().commit()
@@ -450,7 +543,8 @@ async def regen_scene(mission_id: int, n: int, texte: str) -> dict | None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"scene_{n:03d}.svg").write_text(
         _scene_svg(scene, len(manifest["scenes"]),
-                   camp["question_claire"] or ""), encoding="utf-8")
+                   camp["question_claire"] or "", None,
+                   manifest.get("cast")), encoding="utf-8")
     audio = out_dir / f"scene_{n:03d}.mp3"
     if audio.exists():
         audio.unlink()
@@ -506,7 +600,8 @@ def _ffprobe_duration(ffprobe: str, path) -> float | None:
         return None
 
 
-def _png_scene(scene: dict, total: int, question: str, out_path) -> None:
+def _png_scene(scene: dict, total: int, question: str, out_path,
+               name: str | None = None) -> None:
     """Version PNG (statique) de la scène pour l'export vidéo, via Pillow."""
     from PIL import Image, ImageDraw, ImageFont
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
@@ -517,7 +612,7 @@ def _png_scene(scene: dict, total: int, question: str, out_path) -> None:
         col = tuple(int(int(c2[i:i + 2], 16) * (1 - t) + int(c1[i:i + 2], 16) * t)
                     for i in (1, 3, 5))
         d.line([(0, y), (1280, y)], fill=col)
-    name = "Éléa" if scene["speaker"] == "F" else "Julian"
+    name = name or DEFAULT_NAMES[scene["speaker"]]
     texte = scene["texte"]
     size, width, lines = _text_metrics(texte)
     lignes = _wrap(texte, width, lines)
@@ -573,7 +668,8 @@ async def export_mp4(mission_id: int) -> dict:
         concat_lines = []
         for i, sc in enumerate(manifest["scenes"]):
             png = seg_dir / f"scene_{sc['n']:03d}.png"
-            _png_scene(sc, len(manifest["scenes"]), question, png)
+            _png_scene(sc, len(manifest["scenes"]), question, png,
+                       sc.get("name"))
             seg = seg_dir / f"seg_{sc['n']:03d}.mp4"
             cmd = [ffmpeg, "-y", "-loop", "1", "-i", str(png)]
             audio = out_dir / f"scene_{sc['n']:03d}.mp3"

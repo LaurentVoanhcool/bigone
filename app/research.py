@@ -38,9 +38,9 @@ def _clean(text: str) -> str:
 
 
 def _keywords(text: str) -> str:
-    words = [w for w in re.findall(r"[a-zà-ÿ0-9-]{3,}", text.lower())
+    words = [w for w in re.findall(r"[a-zà-ÿ0-9-]{2,}", text.lower())
              if w not in STOP]
-    return " ".join(words[:8])
+    return " ".join(words[:10])
 
 
 def _domain_words(*texts: str) -> set[str]:
@@ -565,6 +565,12 @@ async def gather(mission_id: int, question: str,
                         f"{base} {label}" if label != "factuel" else base))
     for i, sq in enumerate(sous[:4]):
         queries.append((f"AGENT SOUS-QUESTION {i + 1}", _keywords(sq)))
+    for phrase in re.findall(r"[A-ZÀ-Þ][\wà-ÿ'’-]*(?:\s+[A-ZÀ-Þ][\wà-ÿ'’-]*)*",
+                             question or ""):
+        phrase = " ".join(phrase.split())
+        if len(phrase.split()) >= 2 and phrase.lower() not in \
+                {q.lower() for _, q in queries}:
+            queries.append(("AGENT NOM EXACT", f'"{phrase.lower()}"'))
     queries = [(a, q) for a, q in queries if q]
     actifs = engines_actifs()
     domain = _domain_words(question, *sous)
