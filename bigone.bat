@@ -21,17 +21,17 @@ rem Piege Windows : l'alias "python" du Microsoft Store existe dans le PATH
 rem mais ne fait rien. On teste qu'il repond vraiment, sinon repli sur "py -3".
 set "PYCMD=python"
 python --version >nul 2>nul
+if not errorlevel 1 goto :pyok
+where py >nul 2>nul
 if errorlevel 1 (
-    where py >nul 2>nul
-    if errorlevel 1 (
-        echo [BIGONE] Python est installe mais ne repond pas (alias Microsoft
-        echo             Store ?). Desactive l'alias ou installe Python depuis
-        echo             python.org en cochant "Add Python to PATH".
-        pause
-        exit /b 1
-    )
-    set "PYCMD=py -3"
+    echo [BIGONE] Python est installe mais ne repond pas - alias Microsoft Store ?
+    echo           Desactive l'alias ou installe Python depuis python.org
+    echo           en cochant "Add Python to PATH", puis relance ce fichier.
+    pause
+    exit /b 1
 )
+set "PYCMD=py -3"
+:pyok
 
 if exist "app\main.py" goto :deps
 
