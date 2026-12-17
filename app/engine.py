@@ -96,7 +96,7 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
     question = camp["question_claire"] or camp["question"]
     docs_rows = research.retrieve(mission_id, part["title"], limit=3,
                                   question=question)
-    docs = "\n".join(f"- [{d['kind']}] {d['title']} : {d['body'][:220]}"
+    docs = "\n".join(f"- [{d['kind']}] {d['title']} ({d['url']}\n  {d['body'][:1400]}"
                      for d in docs_rows) or \
         "(aucune documentation trouvée : écris un constat honnête, n'invente aucun fait)"
     content = await _llm_long(mission_id, agent["name"], [
@@ -749,7 +749,7 @@ async def _rewrite_part(mission_id: int, part: dict, agent: dict,
     question = camp["question_claire"] or camp["question"]
     docs_rows = research.retrieve(mission_id, part["title"], limit=3,
                                   question=f"{question} {instruction}")
-    docs = "\n".join(f"- [{d['kind']}] {d['title']} : {d['body'][:220]}"
+    docs = "\n".join(f"- [{d['kind']}] {d['title']} ({d['url']}\n  {d['body'][:1400]}"
                      for d in docs_rows) or \
         "(aucune documentation complémentaire)"
     content = await _llm_long(mission_id, agent["name"], [

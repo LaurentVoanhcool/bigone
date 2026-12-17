@@ -592,31 +592,92 @@ async def gather(mission_id: int, question: str,
                                                 mission_id,
                                                 config.RESEARCH_MAX_PER_ENGINE))
         results = await asyncio.gather(*tasks, return_exceptions=True)
-    n, dropped = 0, 0
-    seen: set[str] = set()
-    for res in results:
-        if isinstance(res, Exception) or not res:
-            continue
-        for doc in res:
-            url = doc.get("href", "")
-            if url and url in seen:
+        n, dropped = 0, 0
+        seen: set[str] = set()
+        for res in results:
+            if isinstance(res, Exception) or not res:
                 continue
-            if not _relevant(doc, domain):
-                dropped += 1
-                continue
-            if url:
-                seen.add(url)
-            conn.execute(
-                "INSERT INTO sources(mission_id, kind, title, url, body)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (mission_id, doc["kind"], doc["title"], doc["href"], doc["body"]))
-            n += 1
-    conn.commit()
+            for doc in res:
+                url = doc.get("href", "")
+                if url and url in seen:
+                    continue
+                if not _relevant(doc, domain):
+                    dropped += 1
+                    continue
+                if url:
+                    seen.add(url)
+                conn.execute(
+                    "INSERT INTO sources(mission_id, kind, title, url, body)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (mission_id, doc["kind"], doc["title"], doc["href"], doc["body"]))
+                n += 1
+        conn.commit()
+        lus, raisons = await _enrich_bodies(http, mission_id, base)
     log_event(mission_id, "LEECHER",
               f"{n} documents pertinents ({dropped} écartés) via "
               f"{', '.join(actifs + [k['provider'] for k in providers])}"
-              f" — {len(queries)} agents de recherche", "ok")
+              f" — {len(queries)} agents de recherche"
+              + (f" — {lus} page(s) ouverte(s) et lue(s)", "")[not lus],
+              "ok")
+    if raisons:
+        log_event(mission_id, "LEECHER",
+                  "Pages non lues : " + " ; ".join(raisons), "warn")
     return n
+
+
+async def _enrich_bodies(http: httpx.AsyncClient, mission_id: int,
+                         base: str, max_pages: int = 14) -> int:
+    """Ouvre les pages les plus prometteuses et remplace le snippet par le
+    vrai texte : un titre + 150 caractères ne suffisent pas à un expert."""
+    raisons: list[str] = []
+    conn = db()
+    rows = conn.execute(
+        "SELECT id, url, body, title FROM sources WHERE mission_id = ?"
+        " ORDER BY id", (mission_id,)).fetchall()
+    mots_base = set(base.lower().split())
+    cibles = [r for r in rows
+              if (r["url"] or "").startswith("http")
+              and len(r["body"] or "") < 500]
+    cibles.sort(key=lambda r: 0 if mots_base
+                & set((r["title"] or "").lower().split()) else 1)
+    cibles = cibles[:max_pages]
+
+    async def lire(r) -> int:
+        raison = ""
+        try:
+            resp = await http.get(r["url"], timeout=config.RESEARCH_TIMEOUT,
+                                  headers={"User-Agent": config.SOURCES_USER_AGENT},
+                                  follow_redirects=True)
+            if resp.status_code != 200:
+                raison = f"HTTP {resp.status_code}"
+            elif "text/html" not in resp.headers.get("content-type", ""):
+                raison = f"type {resp.headers.get('content-type', '?')[:30]}"
+            else:
+                txt = re.sub(r"\s+", " ", _clean(resp.text))[:4000]
+                if len(txt) > len(r["body"] or ""):
+                    conn.execute("UPDATE sources SET body = ? WHERE id = ?",
+                                 (txt, r["id"]))
+                    return 1
+                raison = "texte non plus long que le snippet"
+        except Exception as exc:  # noqa: BLE001 — une page muette n'arrête pas les autres
+            raison = f"{type(exc).__name__} {str(exc)[:80]}"
+        if len(raisons) < 6:
+            raisons.append(f"{r['url'][:60]} → {raison}")
+        return 0
+
+    lus = sum(await asyncio.gather(*(lire(r) for r in cibles)))
+    if lus < len(cibles):
+        ids = [dict(r)["id"] for r in cibles]
+        marks = ",".join("?" * len(ids))
+        restants = [r for r in db().execute(
+            f"SELECT id, url, body, title FROM sources WHERE id IN ({marks})",
+            ids).fetchall() if len(r["body"] or "") < 500]
+        if restants:
+            await asyncio.sleep(3)
+            lus += sum(await asyncio.gather(
+                *(lire(r) for r in restants[:max_pages])))
+    conn.commit()
+    return lus, raisons
 
 
 async def _run_engine_logged(http: httpx.AsyncClient, name: str, agent: str,
@@ -658,6 +719,8 @@ def retrieve(mission_id: int, title: str, limit: int = 3,
             doc_words = set(re.findall(r"[a-zà-ÿ0-9]{4,}",
                                        (r["title"] + " " + r["body"]).lower()))
             overlap = len(words & doc_words)
+            if len(r["body"] or "") > 900:
+                overlap += 2
             if overlap:
                 scored.append((overlap, r))
         scored.sort(key=lambda t: -t[0])

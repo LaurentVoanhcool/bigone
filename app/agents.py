@@ -69,6 +69,13 @@ Exigences de qualité :
   l'absence de sources et analyse ce que cette absence signifie : un constat
   honnête vaut infiniment mieux qu'un portrait inventé, et le comité note
   l'honnêteté, pas le remplissage.
+- PIÈGE DU CONSTAT D'ABSENCE FACILE : si les documents cités contiennent des
+  profils ou pages réels (GitHub, LinkedIn, réseaux sociaux, site personnel,
+  registre d'entreprise, portfolio), ils CONSTITUENT la trace recherchée :
+  décris la personne à partir d'eux, avec leurs URL. Le constat d'absence
+  n'est licite qu'après avoir cité ce que ces sources disent. N'invente
+  jamais un cadre (diplomatie, art, science…) absent des documents : le
+  cadre vient des sources, jamais de l'imagination.
 
 Écris maintenant ta section complète, texte seul, sans titre ni signature."""
 
