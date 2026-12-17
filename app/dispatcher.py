@@ -144,8 +144,21 @@ class Dispatcher:
                     last_error = f"HTTP {resp.status_code} ({model}) : {body}"
                     continue
                 data = resp.json()
-                text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-                tokens = data.get("usage", {}).get("total_tokens", 0)
+                if not isinstance(data, dict):
+                    last_error = f"réponse non JSON objet ({model})"
+                    continue
+                choices = data.get("choices") or []
+                choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+                message = choice.get("message") or {}
+                if not isinstance(message, dict):
+                    message = {}
+                text = str(message.get("content") or "")
+                if not text:
+                    last_error = f"réponse vide ({model})"
+                    continue
+                usage = data.get("usage") or {}
+                tokens = int(usage.get("total_tokens") or 0) \
+                    if isinstance(usage, dict) else 0
                 key.fail_streak = 0
                 self._stats(key, True, tokens)
                 return text, key
