@@ -10,14 +10,25 @@ DB_PATH = DATA_DIR / "bigone.db"
 AGNES_BASE = os.environ.get("BIGONE_AGNES_BASE", "https://apihub.agnes-ai.com/v1")
 TEXT_MODEL = os.environ.get("BIGONE_TEXT_MODEL", "agnes-3.0-flash")
 TEXT_MODEL_FALLBACK = os.environ.get("BIGONE_TEXT_MODEL_FALLBACK", "agnes-2.5-flash")
-TEXT_MODEL_STRONG = os.environ.get("BIGONE_TEXT_MODEL_STRONG", "")
+TEXT_MODEL_STRONG = os.environ.get("BIGONE_TEXT_MODEL_STRONG", "agnes-3.0-flash")
 IMAGE_MODEL = os.environ.get("BIGONE_IMAGE_MODEL", "agnes-image-2.5-flash")
 MEDIA_DIR = Path(os.environ.get("BIGONE_MEDIA", str(BASE_DIR / "media")))
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
+# Limites Agnes AI mesurées en décembre 2026, clé gratuite (pool PAR COMPTE) :
+# - texte : 10 RPM par clé (burst mesuré : 10 requêtes OK puis 429 net) ;
+# - image 1K : pas de 429 sur 8 générations séquentielles (~10 s par image,
+#   la latence limite plus que le RPM) ; docs officielles : RPM « dynamic »
+#   depuis le 29/10/2026, dernier chiffre dur : -50 % le 23/09/2026 ;
+# - vidéo : 2 RPM public / 1 réel (hors usage ici).
+# Les pools sont par COMPTE : 10 clés de 10 comptes différents = 10 pools
+# indépendants. Le parallélisme se fait ENTRE les clés, une requête à la
+# fois par clé (MAX_PARALLEL_PER_KEY = 1), soit ~100 RPM texte au total.
 RPM_WINDOW_SECONDS = 60.0
 DEFAULT_RPM_PER_KEY = 10
+IMG_RPM_PER_KEY = 20
 MAX_PARALLEL_PER_KEY = 1
+REASONING_EFFORT = os.environ.get("BIGONE_REASONING_EFFORT", "high")
 FAIL_QUARANTINE_SECONDS = 120.0
 FAIL_STREAK_LIMIT = 3
 REQUEST_TIMEOUT = 180.0

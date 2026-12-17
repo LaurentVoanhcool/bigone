@@ -188,14 +188,19 @@ class Dispatcher:
         http = await self._http()
         models = [config.TEXT_MODEL_STRONG if strong and config.TEXT_MODEL_STRONG
                   else config.TEXT_MODEL, config.TEXT_MODEL_FALLBACK]
+        if strong:
+            max_tokens = max(max_tokens, 4000)
         last_error = ""
         t0 = time.time()
         for model in models:
+            payload = {"model": model, "messages": messages,
+                       "max_tokens": max_tokens, "temperature": temperature}
+            if strong and config.REASONING_EFFORT:
+                payload["reasoning_effort"] = config.REASONING_EFFORT
             try:
                 resp = await http.post(
                     f"{config.AGNES_BASE}/chat/completions",
-                    json={"model": model, "messages": messages,
-                          "max_tokens": max_tokens, "temperature": temperature},
+                    json=payload,
                     headers={"Authorization": f"Bearer {key.api_key}"},
                 )
                 if resp.status_code == 429:

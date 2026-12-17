@@ -43,10 +43,13 @@ async def _one_brief(mission_id: int, who: str, http: httpx.AsyncClient,
         for offset in range(len(keys)):
             key = keys[(idx + offset) % len(keys)]
             now = time.time()
-            key.window = [t for t in key.window if now - t < config.RPM_WINDOW_SECONDS]
-            if len(key.window) >= key.rpm_limit:
+            if not hasattr(key, "img_window"):
+                key.img_window = []
+            key.img_window = [t for t in key.img_window
+                              if now - t < config.RPM_WINDOW_SECONDS]
+            if len(key.img_window) >= config.IMG_RPM_PER_KEY:
                 continue
-            key.window.append(now)
+            key.img_window.append(now)
             try:
                 png = await one_image(http, key, prompt)
                 if png:
