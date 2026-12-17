@@ -72,17 +72,43 @@ async def _get(http: httpx.AsyncClient, url: str, **kwargs) -> str | None:
 
 async def duckduckgo(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
     html = await _get(http, "https://html.duckduckgo.com/html/", params={"q": query})
-    if not html:
-        return []
     out = []
-    for match, snippet in zip(RESULTS_RE.finditer(html), SNIPPET_RE.finditer(html)):
-        href, title = match.group(1), _clean(match.group(2))
+    if html:
+        for match, snippet in zip(RESULTS_RE.finditer(html),
+                                  SNIPPET_RE.finditer(html)):
+            href, title = match.group(1), _clean(match.group(2))
+            if href.startswith("//"):
+                href = "https:" + href
+            if "duckduckgo.com" in href or not title:
+                continue
+            out.append({"kind": "duckduckgo", "title": title[:200],
+                        "href": href[:400],
+                        "body": _clean(snippet.group(1))[:600]})
+            if len(out) >= max_results:
+                break
+    if out:
+        return out
+    lite = await _get(http, "https://lite.duckduckgo.com/lite/",
+                      params={"q": query})
+    if not lite:
+        return []
+    links = re.findall(
+        r"<a[^>]+href=\"([^\"]+)\"[^>]*class=['\"]result-link['\"][^>]*>"
+        r"(.*?)</a>", lite, re.S)
+    snippets = re.findall(
+        r"<td[^>]+class=['\"]result-snippet['\"][^>]*>(.*?)</td>", lite, re.S)
+    for i, (href, title) in enumerate(links):
         if href.startswith("//"):
             href = "https:" + href
+        if "uddg=" in href:
+            from urllib.parse import parse_qs, urlparse
+            real = parse_qs(urlparse(href).query).get("uddg")
+            href = real[0] if real else href
+        title = _clean(title)
         if "duckduckgo.com" in href or not title:
             continue
         out.append({"kind": "duckduckgo", "title": title[:200], "href": href[:400],
-                    "body": _clean(snippet.group(1))[:600]})
+                    "body": _clean(snippets[i])[:600] if i < len(snippets) else ""})
         if len(out) >= max_results:
             break
     return out
@@ -325,7 +351,7 @@ async def _run_engine(http: httpx.AsyncClient, name: str, query: str,
                       max_results: int) -> list[dict]:
     try:
         docs = await FETCHERS[name](http, query, max_results)
-        _engine_record(name, True)
+        _engine_record(name, bool(docs))
         return docs
     except Exception:  # noqa: BLE001
         _engine_record(name, False)
@@ -416,20 +442,29 @@ def report_data(mission_id: int) -> dict:
     return {"searches": searches, "sources": sources, "images": images}
 
 
-def retrieve(mission_id: int, title: str, limit: int = 3) -> list[dict]:
-    """Retrieve-before-write : les documents les plus proches du titre."""
-    words = set(re.findall(r"[a-zà-ÿ0-9]{4,}", title.lower()))
-    rows = db().execute("SELECT kind, title, url, body FROM sources"
-                        " WHERE mission_id = ?", (mission_id,)).fetchall()
-    scored = []
-    for r in rows:
-        doc_words = set(re.findall(r"[a-zà-ÿ0-9]{4,}",
-                                   (r["title"] + " " + r["body"]).lower()))
-        overlap = len(words & doc_words)
-        if overlap:
-            scored.append((overlap, r))
-    scored.sort(key=lambda t: -t[0])
-    return [dict(r) for _, r in scored[:limit]]
+def retrieve(mission_id: int, title: str, limit: int = 3,
+             question: str = "") -> list[dict]:
+    """Retrieve-before-write : les documents les plus proches du titre.
+    Si le titre ne matche rien (titres génériques type « constat »), on
+    retente avec les mots de la question : les sources trouvées par les
+    agents de recherche doivent arriver jusqu'aux experts."""
+    for cle in (title, question):
+        words = set(re.findall(r"[a-zà-ÿ0-9]{4,}", (cle or "").lower()))
+        if not words:
+            continue
+        rows = db().execute("SELECT kind, title, url, body FROM sources"
+                            " WHERE mission_id = ?", (mission_id,)).fetchall()
+        scored = []
+        for r in rows:
+            doc_words = set(re.findall(r"[a-zà-ÿ0-9]{4,}",
+                                       (r["title"] + " " + r["body"]).lower()))
+            overlap = len(words & doc_words)
+            if overlap:
+                scored.append((overlap, r))
+        scored.sort(key=lambda t: -t[0])
+        if scored:
+            return [dict(r) for _, r in scored[:limit]]
+    return []
 
 
 def sources_for(mission_id: int, limit: int = 40) -> list[dict]:

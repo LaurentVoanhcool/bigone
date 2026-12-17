@@ -85,9 +85,19 @@ class Dispatcher:
 
     async def call(self, messages: list[dict], max_tokens: int = 1600,
                    temperature: float = 0.85, key: KeyState | None = None) -> tuple[str, KeyState]:
-        """Appel LLM qui n'abandonne jamais sur une panne de clé : la clé
-        demandée (ou la moins chargée) d'abord, puis toutes les autres, puis
-        de nouveaux rounds sur tout le pool — config.CALL_ROUNDS fois."""
+        """Appel LLM simple : renvoie (texte, clé utilisée)."""
+        text, used, _finish = await self.call_detail(messages, max_tokens,
+                                                     temperature, key)
+        return text, used
+
+    async def call_detail(self, messages: list[dict], max_tokens: int = 1600,
+                          temperature: float = 0.85,
+                          key: KeyState | None = None) -> tuple[str, KeyState, str]:
+        """Comme call(), mais renvoie aussi le finish_reason du modèle
+        (« length » = réponse tronquée par max_tokens). Appel LLM qui
+        n'abandonne jamais sur une panne de clé : la clé demandée (ou la moins
+        chargée) d'abord, puis toutes les autres, puis de nouveaux rounds sur
+        tout le pool — config.CALL_ROUNDS fois."""
         last_error: Exception | None = None
         for round_i in range(config.CALL_ROUNDS):
             if round_i:
@@ -113,12 +123,59 @@ class Dispatcher:
                     async with k.lock:
                         k.in_flight += 1
                         try:
-                            return await self._execute(k, messages, max_tokens, temperature)
+                            return await self._execute(k, messages, max_tokens,
+                                                       temperature)
                         finally:
                             k.in_flight -= 1
                 except Exception as exc:  # noqa: BLE001 — la clé suivante prend le relais
                     last_error = exc
         raise last_error or RuntimeError("Aucune clé API disponible")
+
+    async def call_long(self, messages: list[dict], max_tokens: int = 2600,
+                        temperature: float = 0.85,
+                        max_segments: int | None = None) -> str:
+        """Grands contenus : si le modèle s'arrête sur finish_reason « length »
+        (texte tronqué), on lui redemande la suite et on fusionne, jusqu'à
+        max_segments segments. Évite les textes coupés en plein milieu."""
+        segments = max_segments or config.LONGFORM_MAX_SEGMENTS
+        text, _key, finish = await self.call_detail(messages, max_tokens,
+                                                    temperature)
+        chain = list(messages)
+        for _ in range(max(0, segments - 1)):
+            if finish != "length" or not text.strip():
+                break
+            chain = chain + [
+                {"role": "assistant", "content": text},
+                {"role": "user",
+                 "content": "Reprends EXACTEMENT là où tu t'es arrêté, sans "
+                            "répéter la moindre phrase déjà écrite, sans "
+                            "transition ni reprise au début, même style et "
+                            "mêmes exigences, jusqu'à la fin naturelle."}]
+            nxt, _key, finish = await self.call_detail(chain, max_tokens,
+                                                       temperature)
+            text = self._merge(text, nxt)
+        return text
+
+    @staticmethod
+    def _merge(text: str, nxt: str) -> str:
+        """Fusionne un segment tronqué avec sa suite en supprimant le
+        chevauchement si le modèle a répété la fin du segment précédent."""
+        nxt = nxt.strip()
+        if not nxt:
+            return text
+        limit = min(len(text), len(nxt), 400)
+        for size in range(limit, 7, -1):
+            if text[-size:] == nxt[:size]:
+                suite = nxt[size:]
+                if suite and (text[-1:].isalnum() or text[-1:] in '»"\'') \
+                        and suite[:1].isalnum():
+                    return text + " " + suite
+                return text + suite
+        if text.endswith(("\n", " ", "-")):
+            return text + nxt
+        if text.rstrip().endswith((".", "!", "?", ":", '"', "»")):
+            return text.rstrip() + "\n\n" + nxt
+        return text + nxt
 
     async def _execute(self, key: KeyState, messages: list[dict],
                        max_tokens: int, temperature: float) -> tuple[str, KeyState]:
@@ -161,7 +218,8 @@ class Dispatcher:
                     if isinstance(usage, dict) else 0
                 key.fail_streak = 0
                 self._stats(key, True, tokens)
-                return text, key
+                finish = str(choice.get("finish_reason") or "")
+                return text, key, finish
             except Exception as exc:  # noqa: BLE001
                 last_error = str(exc)
         key.fail_streak += 1

@@ -90,15 +90,16 @@ async def generate(mission_id: int, who: str, briefs: list[tuple[str, str]],
         if not hasattr(key, "window"):
             key.window = []
     sem = asyncio.Semaphore(max(2, len(keys) * config.IMG_CONCURRENCY_FACTOR))
+    async with httpx.AsyncClient(timeout=config.REQUEST_TIMEOUT) as http:
 
-    async def bounded(i: int, name: str, prompt: str):
-        async with sem:
-            return await _one_brief(mission_id, who, http, keys, i, name,
-                                    prompt, out_dir)
+        async def bounded(i: int, name: str, prompt: str):
+            async with sem:
+                return await _one_brief(mission_id, who, http, keys, i, name,
+                                        prompt, out_dir)
 
-    results = await asyncio.gather(
-        *(bounded(i, name, prompt) for i, (name, prompt) in enumerate(briefs)),
-        return_exceptions=True)
+        results = await asyncio.gather(
+            *(bounded(i, name, prompt) for i, (name, prompt) in enumerate(briefs)),
+            return_exceptions=True)
     paths: dict[str, str] = {}
     for r in results:
         if isinstance(r, Exception):

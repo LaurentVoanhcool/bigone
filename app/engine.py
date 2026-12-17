@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 
 from . import agents, animation, config, master, qcm, research, styles, timemag, typo
 from .db import db, log_event
@@ -38,6 +39,14 @@ def _options(mission_id: int) -> dict:
 async def _llm(mission_id: int, who: str, messages: list[dict], **kw) -> str:
     text, _ = await dispatcher.call(messages, **kw)
     log_event(mission_id, who, "réponse reçue")
+    return text
+
+
+async def _llm_long(mission_id: int, who: str, messages: list[dict], **kw) -> str:
+    """Grand contenu : la réponse tronquée (finish_reason « length ») est
+    automatiquement continuée et fusionnée par le dispatcher."""
+    text = await dispatcher.call_long(messages, **kw)
+    log_event(mission_id, who, "réponse reçue (continuation automatique si tronquée)")
     return text
 
 
@@ -82,11 +91,13 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
     conn.commit()
     log_event(mission_id, agent["name"], f"Écrit : {part['title']}")
     camp = _camp(mission_id)
-    docs_rows = research.retrieve(mission_id, part["title"], limit=3)
+    question = camp["question_claire"] or camp["question"]
+    docs_rows = research.retrieve(mission_id, part["title"], limit=3,
+                                  question=question)
     docs = "\n".join(f"- [{d['kind']}] {d['title']} : {d['body'][:220]}"
                      for d in docs_rows) or \
-        "(pas de documentation spécifique : reste prudent sur les faits)"
-    content = await _llm(mission_id, agent["name"], [
+        "(aucune documentation trouvée : écris un constat honnête, n'invente aucun fait)"
+    content = await _llm_long(mission_id, agent["name"], [
         {"role": "system", "content": agents.EXPERT.format(
             name=agent["name"], domain=agent["domain"], angle=agent["angle"],
             question=camp["question_claire"] or camp["question"],
@@ -150,7 +161,10 @@ async def _factcheck(mission_id: int) -> None:
     for p in parts:
         for sentence in (p["content"] or "").split(". "):
             sentence = sentence.strip()
-            if len(sentence) > 80 and any(c.isdigit() for c in sentence):
+            noms = re.findall(r"\b[A-ZÀ-Þ][a-zà-ÿ]{2,}(?:\s+"
+                              r"[A-ZÀ-Þ][a-zà-ÿ]{1,})+", sentence)
+            if len(sentence) > 80 and (any(c.isdigit() for c in sentence)
+                                       or len(noms) >= 1):
                 claims.append(f"n°{p['n']} | {sentence[:300]}")
     if not claims:
         return
@@ -158,7 +172,7 @@ async def _factcheck(mission_id: int) -> None:
         {"role": "system", "content": agents.FACTCHECK.format(
             question=_camp(mission_id)["question_claire"]
             or _camp(mission_id)["question"],
-            claims="\n".join(claims[:40]))}],
+            claims="\n".join(claims[:60]))}],
         max_tokens=1400, temperature=0.3)
     data = extract_json(raw)
     problems = [p for p in (data.get("problems") or [])
@@ -171,12 +185,15 @@ async def _factcheck(mission_id: int) -> None:
             continue
         conn.execute("UPDATE parts SET status = 'fact-check', note = note || ?"
                      " WHERE mission_id = ? AND n = ?",
-                     (f" | fact-check : {str(p.get('verdict'))[:40]} — "
-                      f"{str(p.get('fix'))[:160]}", mission_id, num))
+                     (f" | instruction : fact-check {str(p.get('verdict'))[:40]}"
+                      f" — corrige : {str(p.get('fix'))[:160]}",
+                      mission_id, num))
     conn.commit()
     log_event(mission_id, "FACT-CHECKER",
               f"{len(claims)} affirmation(s) vérifiée(s) : "
-              f"{len(problems)} problème(s)", "warn" if problems else "ok")
+              f"{len(problems)} problème(s)"
+              + (" → réécriture forcée des sections touchées" if problems else ""),
+              "warn" if problems else "ok")
 
 
 async def _review_one(mission_id: int, part: dict, mview: dict,
@@ -211,8 +228,10 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
                 moyenne = float(data.get("moyenne") or sum(vals) / max(1, len(vals)))
             except (TypeError, ValueError):
                 moyenne = 7.0
-        if moyenne >= config.REWRITE_THRESHOLD or \
-                round_i == config.REWRITE_MAX_ROUNDS:
+        force_factcheck = (" | instruction : fact-check"
+                           in (part.get("note") or "")) and round_i == 0
+        if (moyenne >= config.REWRITE_THRESHOLD and not force_factcheck) \
+                or round_i == config.REWRITE_MAX_ROUNDS:
             conn.execute(
                 "UPDATE parts SET score = ?, status = 'validated', note = ?"
                 " WHERE id = ?",
@@ -262,6 +281,21 @@ async def _assemble(mission_id: int, mview: dict) -> None:
         if p["section_type"] not in section_types:
             section_types.append(p["section_type"])
     workflow = camp["workflow"] or config.DEFAULT_WORKFLOW
+    detail: list[str] = []
+    budget = 12000
+    for p in parts:
+        extrait = (p["content"] or "").strip()
+        if not extrait:
+            continue
+        bloc = (f"n°{p['n']} [{p['section_type']}] « {p['title']} » "
+                f"par {p['agent']} :\n{extrait}")
+        if len(bloc) > 1500:
+            bloc = bloc[:1500] + "… [extrait tronqué]"
+        detail.append(bloc[:max(200, budget)] if budget <= len(bloc) else bloc)
+        budget -= len(bloc)
+        if budget <= 0:
+            break
+    sections_detail = "\n\n".join(detail) or "(sections indisponibles)"
     data: dict = {}
     try:
         raw = await _llm(mission_id, "ÉDITEUR", [
@@ -270,10 +304,10 @@ async def _assemble(mission_id: int, mview: dict) -> None:
                 type_contenu=mview.get("type_contenu", ""),
                 public=mview.get("public", ""),
                 workflow=workflow,
-                sections=" ; ".join(f"n°{p['n']} {p['title']}" for p in parts),
+                sections=sections_detail,
                 s1=section_types[0] if section_types else "constat",
                 s2=section_types[1] if len(section_types) > 1 else "mécanisme")}],
-            max_tokens=1600, temperature=0.6)
+            max_tokens=2400, temperature=0.6)
         parsed = extract_json(raw)
         if isinstance(parsed, dict) and (parsed.get("edito") or parsed.get("titre")):
             data = parsed
@@ -381,7 +415,12 @@ async def _run_impl(mission_id: int) -> None:
     if not agents_rows:
         agents_rows = {"Expert": {"name": "Expert", "domain": "expert",
                                   "angle": ""}}
-    sem = asyncio.Semaphore(config.MAX_PARALLEL_AGENTS)
+    try:
+        n_keys = len(await dispatcher.refresh())
+    except Exception:  # noqa: BLE001 — le pool peut être vide au démarrage
+        n_keys = 0
+    par = max(config.MAX_PARALLEL_AGENTS, n_keys)
+    sem = asyncio.Semaphore(par)
 
     async def produce(part: dict) -> None:
         agent = agents_rows.get(part["agent"]) or {
@@ -398,20 +437,26 @@ async def _run_impl(mission_id: int) -> None:
         written = [dict(r) for r in conn.execute(
             "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
             " ORDER BY n", (mission_id,)).fetchall()]
-        if workflow in ("investigation", "audit"):
-            _set(mission_id, phase="fact-check")
-            await _factcheck(mission_id)
+        _set(mission_id, phase="fact-check")
+        await _factcheck(mission_id)
         if workflow == "debat":
             _set(mission_id, phase="débat contradictoire")
             names = list(agents_rows)
-            for i, part in enumerate(written):
+            sem3 = asyncio.Semaphore(par)
+
+            async def debat(i: int) -> None:
+                part = written[i]
                 agent = agents_rows.get(part["agent"]) or {
                     "name": part["agent"] or "Expert", "domain": "expert",
                     "angle": ""}
                 critique = agents_rows[names[(i + 1) % len(names)]]
                 if critique["name"] == agent["name"]:
-                    continue
-                await _contradictoire(mission_id, part, agent, critique, mview, prefs)
+                    return
+                async with sem3:
+                    await _contradictoire(mission_id, part, agent, critique,
+                                          mview, prefs)
+
+            await asyncio.gather(*(debat(i) for i in range(len(written))))
         if workflow == "comite":
             _set(mission_id, phase="double relecture")
             for part in written:
@@ -422,7 +467,7 @@ async def _run_impl(mission_id: int) -> None:
     reviewed = [dict(r) for r in conn.execute(
         "SELECT * FROM parts WHERE mission_id = ? AND score IS NULL"
         " AND content IS NOT NULL ORDER BY n", (mission_id,)).fetchall()]
-    sem2 = asyncio.Semaphore(config.MAX_PARALLEL_AGENTS)
+    sem2 = asyncio.Semaphore(par)
 
     async def review(part: dict) -> None:
         async with sem2:

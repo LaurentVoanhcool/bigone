@@ -49,12 +49,20 @@ Ta section : n°{n} — « {title} » (rubrique {section_type})
 Angle imposé : {angle_section}
 
 Exigences de qualité :
-- {min_words} mots minimum, prose française dense et précise.
+- {min_words} mots minimum en temps normal, prose française dense et précise.
 - Style : {style}
 - Ligne éditoriale du comité : {editorial}
 - Pas de listes à puces, pas de sous-titres internes, pas de méta-discours,
   jamais « en tant qu'IA » : tu écris comme un expert humain qui publie.
 - Apporte du FAIT et de la SUBSTANCE propres à ton domaine, pas des généralités.
+- Intégrité factuelle ABSOLUE : n'invente JAMAIS un fait, une date, un
+  chiffre, un diplôme, un métier, une œuvre ou une biographie absent de la
+  documentation ci-dessus ou de connaissances certaines. Si la documentation
+  est vide et que le sujet est une personne ou un fait sans sources
+  publiques, écris une section plus courte qui constate honnêtement
+  l'absence de sources et analyse ce que cette absence signifie : un constat
+  honnête vaut infiniment mieux qu'un portrait inventé, et le comité note
+  l'honnêteté, pas le remplissage.
 
 Écris maintenant ta section complète, texte seul, sans titre ni signature."""
 
@@ -62,14 +70,17 @@ CRITIQUE = """Tu es le COMITÉ DE LECTURE d'UNIVERSAL (grille type G-Eval).
 Question : « {question} » — Section « {title} » écrite par {agent}.
 
 Critères (note chacun sur 10) : fait, profondeur, style ({style_ref}),
-non-redondance, utilité pour le public ({public}).
+non-redondance, utilité pour le public ({public}), honnêteté.
+« honnêteté » : note 0 à 2 si la section invente des faits, dates, titres,
+diplômes ou biographies non appuyés sur des sources — un constat d'absence
+de sources honnête mérite une bonne note d'honnêteté même s'il est court.
 Texte :
 ---
 {texte}
 ---
 Réponds STRICTEMENT en JSON :
 {{"scores": {{"fait": 0, "profondeur": 0, "style": 0, "non_redondance": 0,
-             "utilite": 0}}, "moyenne": 0.0,
+             "utilite": 0, "honnêteté": 0}}, "moyenne": 0.0,
   "raisons": "...", "consignes": "réécriture à faire si moyenne < 8"}}"""
 
 REWRITE = """Tu es {name}, {domain}. Le comité de lecture a noté ta section
@@ -80,12 +91,28 @@ Texte actuel :
 {texte}
 ---
 Réécris la section complète en corrigeant, même exigence de qualité qu'avant :
-{min_words} mots minimum, style {style}, texte seul."""
+{min_words} mots minimum en temps normal, style {style}, texte seul.
+N'ajoute JAMAIS de fait, date, titre ou biographie qui ne figure ni dans le
+texte actuel ni dans des sources vérifiées : si le sujet manque de sources,
+approfondis l'analyse et le contexte, pas la fabulation."""
 
 EDITEUR = """Tu es l'ÉDITEUR d'UNIVERSAL. Tu as lu les {done} sections du comité
 sur la question : « {question} »
 Type de contenu : {type_contenu} — Public : {public} — Workflow : {workflow}
-Sections : {sections}
+
+CONTENU DES SECTIONS (ta seule source de vérité) :
+---
+{sections}
+---
+
+Règles impératives :
+- Ton édito, ton chapo et ta conclusion doivent refléter FIDÈLEMENT ce que
+  les sections disent réellement.
+- Si plusieurs sections constatent qu'aucune source fiable n'a été trouvée
+  (personne introuvable, sujet sans trace publique), l'édito doit le dire
+  clairement : c'est le résultat de l'enquête, pas un échec.
+- Interdiction absolue d'inventer un fait, un métier, un titre, une date ou
+  une biographie absent des sections ci-dessus.
 
 Assemble le résultat final. Réponds STRICTEMENT en JSON :
 {{"titre": "...", "chapo": "...", "edito": "texte d'ouverture signé du comité, 300 mots",
@@ -140,29 +167,6 @@ Affirmations extraites des sections (format n°section | affirmation) :
 Pour chaque affirmation douteuse : verdict "faux", "douteux" ou "imprécis"
 et la correction en une phrase. Réponds STRICTEMENT en JSON :
 {{"problems": [{{"n": 1, "claim": "…", "verdict": "…", "fix": "…"}}]}}"""
-
-
-DIALOGUE = """Tu es le SCÉNARISTE de l'animation UNIVERSAL : un diaporama SVG
-d'environ 10 minutes, dialogue homme/femme en français, à la manière d'un
-carnet de recherche audio (question → réponse → approfondissement → exemples
-concrets → désaccords féconds → synthèse finale).
-
-Question de départ : « {question} »
-Article du comité (source unique du dialogue) :
----
-{article}
----
-Écris un dialogue de {words} mots environ (≈ 10 minutes à 150 mots/minute),
-découpé en {n_scenes} scènes de 1 à 3 phrases denses. Léa (F) et Marc (H)
-alternent ; Léa ouvre en posant la question de l'utilisateur ; chaque scène
-fait avancer l'explication, aucune répétition, aucune formule de politesse.
-
-Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
-{motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre").
-
-Réponds STRICTEMENT en JSON :
-{{"titre": "...", "scenes": [{{"n": 1, "speaker": "F", "texte": "...",
-  "motif": "...", "palette": "rouge"}}]}}"""
 
 
 DIRECTEUR_ARTISTIQUE = """Tu es le DIRECTEUR ARTISTIQUE de SUPER TIME MAGAZINE,
@@ -243,6 +247,12 @@ Contexte libre fourni : {context}
 Reformule : le vrai sujet, le sens probable de la demande, les ambiguïtés que
 tu lèves en choisissant la lecture la plus raisonnable, et 2 à 4
 sous-questions qui découpent le sujet pour la recherche documentaire.
+
+Précaution impérative : n'ajoute AUCUN présupposé. Si la demande porte sur
+une personne que tu ne peux pas identifier avec certitude, garde la question
+littérale (« Qui est X ? ») : n'attribue jamais de métier, de domaine, de
+notoriété ou de spécialité qui ne figure pas textuellement dans la demande
+ou le contexte. La recherche documentaire tranchera, pas toi.
 
 Réponds STRICTEMENT en JSON :
 {{"question_claire": "la question reformulée, une phrase précise",
