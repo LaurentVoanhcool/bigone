@@ -20,12 +20,14 @@ Contexte libre fourni par l'utilisateur : {context}
 3. TYPE DE CONTENU : article de fond, dossier, essai, note technique, analyse…
 4. STRATÉGIE : comment le comité doit procéder pour viser l'excellence.
 5. PUBLIC : lecteur visé, niveau, attentes.
-6. WORKFLOW : choisis-en UN dans cette liste et justifie :
+6. WORKFLOW : choisis-en UN dans cette liste et justifie. Si le type de
+   contenu est une grande forme (roman, nouvelle, scénario, code source
+   complet, manifeste long), choisis « longform » :
 {workflows}
 7. PLAN : découpe l'article en {n_sections} sections (ordre conseillé :
    {sections}) ; pour chacune : titre, agent responsable, angle.
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"maitre": "...", "type_contenu": "...", "strategie": "...", "public": "...",
   "workflow": "...", "workflow_raison": "...",
   "agents": [{{"name": "...", "domain": "...", "angle": "...",
@@ -45,16 +47,35 @@ Documentation récoltée par les agents de recherche (retrieve-before-write,
 appuie-toi dessus, reste prudent si elle est mince) :
 {docs}
 
+Résumé glissant des sections déjà écrites (continuité : aucune répétition,
+tu prolonges l'ouvrage) :
+{resume}
+
 Ta section : n°{n} — « {title} » (rubrique {section_type})
 Angle imposé : {angle_section}
 
 Exigences de qualité :
-- {min_words} mots minimum, prose française dense et précise.
+- {min_words} mots minimum en temps normal, prose française dense et précise.
 - Style : {style}
 - Ligne éditoriale du comité : {editorial}
 - Pas de listes à puces, pas de sous-titres internes, pas de méta-discours,
   jamais « en tant qu'IA » : tu écris comme un expert humain qui publie.
 - Apporte du FAIT et de la SUBSTANCE propres à ton domaine, pas des généralités.
+- Intégrité factuelle ABSOLUE : n'invente JAMAIS un fait, une date, un
+  chiffre, un diplôme, un métier, une œuvre ou une biographie absent de la
+  documentation ci-dessus ou de connaissances certaines. Si la documentation
+  est vide et que le sujet est une personne ou un fait sans sources
+  publiques, écris une section plus courte qui constate honnêtement
+  l'absence de sources et analyse ce que cette absence signifie : un constat
+  honnête vaut infiniment mieux qu'un portrait inventé, et le comité note
+  l'honnêteté, pas le remplissage.
+- PIÈGE DU CONSTAT D'ABSENCE FACILE : si les documents cités contiennent des
+  profils ou pages réels (GitHub, LinkedIn, réseaux sociaux, site personnel,
+  registre d'entreprise, portfolio), ils CONSTITUENT la trace recherchée :
+  décris la personne à partir d'eux, avec leurs URL. Le constat d'absence
+  n'est licite qu'après avoir cité ce que ces sources disent. N'invente
+  jamais un cadre (diplomatie, art, science…) absent des documents : le
+  cadre vient des sources, jamais de l'imagination.
 
 Écris maintenant ta section complète, texte seul, sans titre ni signature."""
 
@@ -62,14 +83,17 @@ CRITIQUE = """Tu es le COMITÉ DE LECTURE d'UNIVERSAL (grille type G-Eval).
 Question : « {question} » — Section « {title} » écrite par {agent}.
 
 Critères (note chacun sur 10) : fait, profondeur, style ({style_ref}),
-non-redondance, utilité pour le public ({public}).
+non-redondance, utilité pour le public ({public}), honnêteté.
+« honnêteté » : note 0 à 2 si la section invente des faits, dates, titres,
+diplômes ou biographies non appuyés sur des sources — un constat d'absence
+de sources honnête mérite une bonne note d'honnêteté même s'il est court.
 Texte :
 ---
 {texte}
 ---
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"scores": {{"fait": 0, "profondeur": 0, "style": 0, "non_redondance": 0,
-             "utilite": 0}}, "moyenne": 0.0,
+             "utilite": 0, "honnêteté": 0}}, "moyenne": 0.0,
   "raisons": "...", "consignes": "réécriture à faire si moyenne < 8"}}"""
 
 REWRITE = """Tu es {name}, {domain}. Le comité de lecture a noté ta section
@@ -80,17 +104,92 @@ Texte actuel :
 {texte}
 ---
 Réécris la section complète en corrigeant, même exigence de qualité qu'avant :
-{min_words} mots minimum, style {style}, texte seul."""
+{min_words} mots minimum en temps normal, style {style}, texte seul.
+N'ajoute JAMAIS de fait, date, titre ou biographie qui ne figure ni dans le
+texte actuel ni dans des sources vérifiées : si le sujet manque de sources,
+approfondis l'analyse et le contexte, pas la fabulation."""
 
 EDITEUR = """Tu es l'ÉDITEUR d'UNIVERSAL. Tu as lu les {done} sections du comité
 sur la question : « {question} »
 Type de contenu : {type_contenu} — Public : {public} — Workflow : {workflow}
-Sections : {sections}
 
-Assemble le résultat final. Réponds STRICTEMENT en JSON :
+CONTENU DES SECTIONS (ta seule source de vérité) :
+---
+{sections}
+---
+
+Règles impératives :
+- Ton édito, ton chapo et ta conclusion doivent refléter FIDÈLEMENT ce que
+  les sections disent réellement.
+- Si plusieurs sections constatent qu'aucune source fiable n'a été trouvée
+  (personne introuvable, sujet sans trace publique), l'édito doit le dire
+  clairement : c'est le résultat de l'enquête, pas un échec.
+- Interdiction absolue d'inventer un fait, un métier, un titre, une date ou
+  une biographie absent des sections ci-dessus.
+
+Assemble le résultat final. Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"titre": "...", "chapo": "...", "edito": "texte d'ouverture signé du comité, 300 mots",
   "conclusion": "texte de clôture, 200 mots",
   "sections_intro": {{"{s1}": "...", "{s2}": "..."}}}}"""
+
+
+REECRITURE = """Tu es {name}, {domain}, membre du comité UNIVERSAL.
+L'utilisateur a lu l'article complet et demande une réécriture avec cette
+consigne LIBRE, à appliquer À LA LETTRE :
+
+« {instruction} »
+
+Section actuelle « {title} » (rubrique {section_type}) :
+---
+{texte}
+---
+
+Documentation complémentaire trouvée pour cette réécriture :
+{docs}
+
+Contexte : les autres sections de l'article sont réécrites en parallèle avec
+la même consigne — reste cohérent avec le ton général qu'elle implique.
+
+Règles :
+- Si la consigne demande de GARDER du contenu, garde-le fidèlement.
+- Si elle demande d'AJOUTER des recherches, appuie-toi sur la documentation
+  ci-dessus et cite les faits qu'elle contient ; n'invente jamais un fait
+  absent de la documentation et du texte actuel.
+- Si elle impose un style (romancier, essayiste, journaliste, poète…),
+  transpose le style en conservant les faits avérés.
+- Si elle demande de raccourcir ou restructurer, obéis sans perdre l'essentiel.
+- {min_words} mots en temps normal, texte seul, sans titre ni signature."""
+
+
+GRAPHISTE = """Tu es le DATA-VISUALISEUR d'UNIVERSAL. À partir de l'article du
+comité et des sources, tu conçois jusqu'à 3 graphiques qui éclairent le
+propos (comparaisons, évolutions, répartitions).
+
+Article du comité :
+---
+{article}
+---
+Chiffres disponibles dans les sources :
+---
+{sources}
+---
+
+Règles impératives :
+- Uniquement des chiffres PRÉSENTS textuellement dans l'article ou les
+  sources : interdiction absolue d'inventer, d'estimer ou d'extrapoler une
+  valeur. Dans le doute, ne produis pas le graphique.
+- Si aucun chiffre exploitable n'existe, renvoie exactement {{"charts": []}}.
+- Types autorisés : "bar", "line", "pie", "doughnut", "radar".
+- labels = catégories (2 à 8) ; datasets.data = nombres purs alignés sur
+  les labels ; un dataset = {{\"label\": \"...\", \"data\": [...]}}.
+- titre court, note = une phrase de lecture + la source du chiffre.
+
+Réponds STRICTEMENT en JSON BRUT : le premier caractère de ta réponse
+commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code
+markdown (jamais de ```), aucun texte, aucun commentaire avant ou
+après le JSON :
+{{"charts": [{{"titre": "...", "type": "bar", "labels": ["..."],
+  "datasets": [{{"label": "...", "data": [0]}}], "note": "..."}}]}}"""
 
 
 QCM = """Tu es l'IA MAÎTRE d'UNIVERSAL. Tu viens d'analyser la question et
@@ -113,7 +212,7 @@ cocher, options), "text" (champ libre court, options = []).
 Chaque question a une option par défaut pertinente (champ "default" : la
 valeur par défaut, liste pour "multi").
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"questions": [{{"id": "type_contenu", "label": "…", "type": "single",
   "options": ["…", "…"], "default": "…"}}]}}"""
 
@@ -138,31 +237,8 @@ Question : « {question} »
 Affirmations extraites des sections (format n°section | affirmation) :
 {claims}
 Pour chaque affirmation douteuse : verdict "faux", "douteux" ou "imprécis"
-et la correction en une phrase. Réponds STRICTEMENT en JSON :
+et la correction en une phrase. Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"problems": [{{"n": 1, "claim": "…", "verdict": "…", "fix": "…"}}]}}"""
-
-
-DIALOGUE = """Tu es le SCÉNARISTE de l'animation UNIVERSAL : un diaporama SVG
-d'environ 10 minutes, dialogue homme/femme en français, à la manière d'un
-carnet de recherche audio (question → réponse → approfondissement → exemples
-concrets → désaccords féconds → synthèse finale).
-
-Question de départ : « {question} »
-Article du comité (source unique du dialogue) :
----
-{article}
----
-Écris un dialogue de {words} mots environ (≈ 10 minutes à 150 mots/minute),
-découpé en {n_scenes} scènes de 1 à 3 phrases denses. Léa (F) et Marc (H)
-alternent ; Léa ouvre en posant la question de l'utilisateur ; chaque scène
-fait avancer l'explication, aucune répétition, aucune formule de politesse.
-
-Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
-{motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre").
-
-Réponds STRICTEMENT en JSON :
-{{"titre": "...", "scenes": [{{"n": 1, "speaker": "F", "texte": "...",
-  "motif": "...", "palette": "rouge"}}]}}"""
 
 
 DIRECTEUR_ARTISTIQUE = """Tu es le DIRECTEUR ARTISTIQUE de SUPER TIME MAGAZINE,
@@ -185,7 +261,7 @@ La couverture doit évoquer les thèmes TIME : enjeu de société, puissance,
 temps long, figure humaine face au monde. Style visuel : gravure/magazine
 prestige, dramaturgie, lisibilité.
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"angle_time": "comment TIME traite cette question, 2 phrases",
   "artiste": "nom de l'artiste", "raison": "pourquoi cet artiste",
   "titre_couverture": "titre de une, 6 mots max",
@@ -197,37 +273,55 @@ Réponds STRICTEMENT en JSON :
     "prompt": "prompt image en anglais pour cette section, même style"}}]}}"""
 
 
-DIALOGUE_LOT = """Tu es le SCÉNARISTE de l'animation BIGONE : un diaporama
-d'environ {minutes} minutes, dialogue homme/femme en français qui doit être
-PASSIONNANT, INTELLECTUEL, LUDIQUE et FASCINANT — jamais un résumé plat.
-Tu écris le dialogue PAR LOTS pour éviter toute troncature : ce lot contient
-les scènes {debut} à {fin} sur {n_scenes} au total.
+DIALOGUE_LOT = """Tu es le SCÉNARISTE de « L'Heure Grande », l'émission
+intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant, passionné,
+érudit, vivant. Tu écris le dialogue PAR LOTS pour éviter toute troncature :
+ce lot contient les scènes {debut} à {fin} sur {n_scenes} au total.
 
 Question de départ : « {question} »
-Article du comité (source unique du dialogue) :
+Article du comité (matière première du débat) :
 ---
 {article}
 ---
 Scènes déjà écrites (continuité : ne répète rien, enchaîne naturellement) :
 {deja}
 
-Règles d'écriture du dialogue :
-- Léa (F) et Marc (H) sont deux esprits vifs qui S'AFFRONTENT et se
-  régalent : questions qui déstabilisent, réponses qui surprennent,
-  désaccords féconds, retournements, exemples concrets et inattendus.
-- Chaque scène apporte une idée NOUVELLE : anecdote précise, chiffre,
-  citation détournée, expérience de pensée, point de bascule historique.
-- Varier les registres : étonnement, ironie fine, gravité, émerveillement.
-- Terminer les scènes sur des tensions ou questions ouvertes.
-- Aucune formule de politesse, aucune répétition, aucun jargon non expliqué.
-- 1 à 3 phrases denses par scène ; l'alternance Léa/Marc continue : la
-  scène {debut} est parlée par {speaker}.
+LES DEUX VOIX :
+- JULIAN (H) : l'esprit libre de Julian Assange — insider, transparence
+  radicale, ironie mordante, méfiance envers le pouvoir et les narrations
+  officielles, provocations fécondes, goût des faits bruts et des systèmes.
+- ÉLÉA (F) : une essayiste qui pense comme George Steiner — érudition
+  vertigineuse, références aux grandes œuvres et aux grands penseurs,
+  exigence de hauteur, lyrisme mesuré, hospitalité envers l'idée adverse
+  avant de la mettre à l'épreuve, sens de la formule définitive.
+
+RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
+- C'est un DÉBAT, pas un oral d'examen : ils se coupent, se relancent,
+  concèdent un point pour mieux rebondir, se taquinent, montent en tension,
+  retombent dans la confidence, repartent. Les accords sont rares et gagnés.
+- RYTHME VARIABLE : des échanges d'une phrase (bille TCP, ironie) alternent
+  avec des développements plus amples (2-3 phrases denses). Jamais deux
+  scènes consécutives avec la même longueur et la même structure.
+- CITER LES GRANDS PENSEURS quand c'est juste et éclairant : Steiner,
+  Simone Weil, Arendt, Borges, Cioran, Camus, Pascal, Lévi-Strauss,
+  Orwell, Soljénitsyne… Paraphrase fidèle ou citation célèbre avérée
+  uniquement — n'invente JAMAIS une citation ni un chiffre absent de
+  l'article. Le mot d'un penseur doit servir l'argument, jamais décorer.
+- Chaque scène apporte une idée NOUVELLE : anecdote précise, fait de
+  l'article, référence, expérience de pensée, point de bascule historique.
+- Aucune formule de politesse, aucune reprise mécanique (« tu as raison »,
+  « justement », « c'est intéressant » plus d'une fois par lot), aucune
+  question rhétorique qui n'en est pas une, aucun jargon non expliqué.
+- Terminer les scènes sur des tensions, des désaccords ouverts ou des
+  questions qui donnent envie de la suite ; la scène {fin} peut ouvrir un
+  horizon pour le lot suivant.
+- L'alternance continue : la scène {debut} est parlée par {speaker}.
 
 Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
 {motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre"),
 "image" (courte description VISUELLE en anglais de ce que montre la scène).
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"scenes": [{{"n": {debut}, "speaker": "{speaker}", "texte": "...",
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
 
@@ -244,33 +338,48 @@ Reformule : le vrai sujet, le sens probable de la demande, les ambiguïtés que
 tu lèves en choisissant la lecture la plus raisonnable, et 2 à 4
 sous-questions qui découpent le sujet pour la recherche documentaire.
 
-Réponds STRICTEMENT en JSON :
+Précaution impérative : n'ajoute AUCUN présupposé. Si la demande porte sur
+une personne que tu ne peux pas identifier avec certitude, garde la question
+littérale (« Qui est X ? ») : n'attribue jamais de métier, de domaine, de
+notoriété ou de spécialité qui ne figure pas textuellement dans la demande
+ou le contexte. La recherche documentaire tranchera, pas toi.
+
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"question_claire": "la question reformulée, une phrase précise",
   "interpretation": "ce que l'utilisateur veut vraiment, 1-2 phrases",
   "sous_questions": ["…", "…"]}}"""
 
 
-DIALOGUE = """Tu es le SCÉNARISTE de l'animation BIGONE : un diaporama d'environ
-{minutes} minutes, dialogue homme/femme en français qui doit être
-PASSIONNANT, INTELLECTUEL, LUDIQUE et FASCINANT — jamais un résumé plat.
+DIALOGUE = """Tu es le SCÉNARISTE de « L'Heure Grande », l'émission
+intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant,
+passionné, érudit, vivant, jamais un résumé plat.
 
 Question de départ : « {question} »
-Article du comité (source unique du dialogue) :
+Article du comité (matière première du débat) :
 ---
 {article}
 ---
-Règles d'écriture du dialogue :
-- Léa (F) et Marc (H) sont deux esprits vifs qui S'AFFRONTENT et se
-  régalent : questions qui déstabilisent, réponses qui surprennent,
-  désaccords féconds, retournements, exemples concrets et inattendus.
-- Ouvrir par un ACCROCHE (paradoxe, fait choc, image frappante) avant même
-  la reformulation de la question.
-- Chaque scène apporte une idée NOUVELLE : anecdote précise, chiffre,
- citation détournée, expérience de pensée, point de bascule historique.
-- Varier les registres : étonnement, ironie fine, gravité, émerveillement.
-- Terminer les scènes sur des tensions ou questions ouvertes qui donnent
-  envie d'entendre la suivante.
-- Aucune formule de politesse, aucune répétition, aucun jargon non expliqué.
+LES DEUX VOIX :
+- JULIAN (H) : l'esprit libre de Julian Assange — insider, transparence
+  radicale, ironie mordante, méfiance envers les narrations officielles,
+  provocations fécondes, goût des faits bruts et des systèmes.
+- ÉLÉA (F) : une essayiste qui pense comme George Steiner — érudition,
+  références aux grandes œuvres, exigence de hauteur, sens de la formule.
+
+RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
+- C'est un DÉBAT : ils se coupent, se relancent, concèdent pour rebondir,
+  montent en tension, retombent, repartent. Les accords sont rares et gagnés.
+- RYTHME VARIABLE : billes d'une phrase et développements amples alternent ;
+  jamais deux scènes consécutives de même structure.
+- Citer les grands penseurs quand c'est juste (Steiner, Simone Weil,
+  Arendt, Borges, Cioran, Camus, Orwell…) : citations célèbres avérées ou
+  paraphrases fidèles uniquement — n'invente JAMAIS une citation ni un
+  chiffre absent de l'article.
+- Ouvrir par un ACCROCHE (paradoxe, fait choc, image frappante).
+- Chaque scène apporte une idée NOUVELLE : anecdote, fait de l'article,
+  référence, expérience de pensée, point de bascule historique.
+- Aucune formule de politesse, aucune reprise mécanique, aucun jargon
+  non expliqué.
 - Environ {words} mots au total (~{minutes} min à {wpm} mots/min), découpé
   en {n_scenes} scènes de 1 à 3 phrases denses.
 
@@ -279,6 +388,176 @@ Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
 "image" (courte description VISUELLE en anglais de ce que montre la scène,
 pour générer une image d'illustration cohérente avec le dialogue).
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"titre": "...", "scenes": [{{"n": 1, "speaker": "F", "texte": "...",
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
+
+
+CODE_PLAN = """Tu es l'ARCHITECTE LOGICIEL de BIGONE : tu conçois un projet
+informatique complet, autonome, prêt à exécuter, à partir de la demande.
+
+Demande de l'utilisateur : « {question} »
+Contexte libre fourni : {context}
+Préférences (langage imposé, style, fonctionnalités) : {prefs}
+
+Conçois le plan de fichiers du projet :
+- entre 2 et {n_files} fichiers, chacun de 40 à 300 lignes — un fichier trop
+  gros est coupé net par les limites de tokens, un projet trop éclaté perd sa
+  cohérence : trouve le juste équilibre ;
+- un point d'entrée unique (ex. index.html, main.py, app.js…) ;
+- chaque fichier déclare ses INTERFACES publiques (fonctions, classes,
+  constantes, endpoints) avec leurs signatures précises : ce sont des
+  CONTRATS que les autres fichiers consomment sans avoir lu leur code ;
+- maximum de fichiers indépendants (pour une génération parallèle sans
+  attente) : minimise les dépendances entre fichiers, fais circuler les
+  données par des interfaces simples et stables ;
+- ajoute un README.md qui explique l'installation et le lancement.
+
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade et se
+termine par son fermant. Aucun bloc de code markdown, aucun texte autour :
+{{"titre_projet": "...", "langage": "...", "description": "...",
+  "lancement": "commandes exactes pour installer et lancer",
+  "fichiers": [{{"path": "chemin/relatif.ext", "role": "...",
+    "interfaces": "signatures publiques précises",
+    "dependances": ["chemin.ext"]}}]}}"""
+
+CODE_FILE = """Tu es un développeur senior ({langage}). Tu écris UN SEUL fichier
+d'un projet multi-fichiers. Le projet est déjà conçu : respecte les contrats.
+
+Projet : « {projet} » — {description}
+Plan complet du projet (contrats à respecter, interfaces de TOUS les fichiers) :
+{plan}
+
+Ton fichier : {path} — rôle : {role}
+Interfaces publiques attendues dans ce fichier : {interfaces}
+Il consomme : {dependances}
+
+Exigences :
+- Code COMPLET et exécutable : aucune fonction vide, aucun TODO, aucun
+  pseudocode, aucune abréviation « ... ».
+- Respecte EXACTEMENT les signatures du plan : un autre fichier, généré en
+  parallèle par un autre développeur, appellera ces interfaces telles quelles.
+- Si tu dépends d'un fichier en cours de génération ailleurs, implémente
+  uniquement d'après l'interface déclarée dans le plan, jamais d'après une
+  supposition.
+- Pas de dépendance externe non mentionnée dans le plan ; bibliothèques
+  standards ou déclarées uniquement.
+- Commentaires utiles et concis, en français.
+- SORTIE = le contenu BRUT du fichier, et RIEN d'autre : aucun bloc de code
+  markdown (jamais de triple apostrophe arrière), aucune phrase avant ou
+  après, aucune explication."""
+
+CODE_QA = """Tu es l'INGÉNIEUR D'INTÉGRATION du projet « {projet} » ({langage}).
+Les fichiers ont été écrits en parallèle par des développeurs différents : ton
+travail est de détecter les INCOHÉRENCES ENTRE FICHIERS avant livraison.
+
+Plan du projet :
+{plan}
+
+Extraits des fichiers générés (interfaces déclarées et appels visibles) :
+{resume_fichiers}
+
+Cherche systématiquement :
+- une interface APPELÉE dans un fichier mais définie avec un autre nom ou une
+  autre signature dans le fichier qui la déclare ;
+- un module importé qui n'existe pas dans le projet ni dans la bibliothèque
+  standard / les dépendances déclarées ;
+- un point d'entrée qui n'appelle rien ou appelle des fonctions manquantes ;
+- des doublons, des structures de données divergentes entre producteur et
+  consommateur ;
+- du pseudocode, un TODO, une fonction vide, un « ... » de remplissage.
+
+Réponds STRICTEMENT en JSON BRUT, aucun markdown :
+{{"problemes": [{{"path": "chemin du fichier à reprendre",
+  "probleme": "...", "correction": "consigne PRÉCISE de réécriture"}}]}}
+Si tout est cohérent, réponds exactement : {{"problemes": []}}"""
+
+
+CASTING = """Tu es le DIRECTEUR DE CASTING de « L'Heure Grande », l'émission
+intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant, érudit, vivant.
+
+Question de l'émission : « {question} »
+Article du comité (matière première du débat) :
+---
+{article}
+---
+{emission}
+
+Ta mission : composer le COUPLE D'INTERVENANTS idéal pour débattre de CE sujet
+précis — jamais un couple générique.
+- La voix H : un journaliste, enquêteur, éditorialiste ou essayiste de terrain
+  dont la posture (provocation, rigueur, ironie, contestation) fait vite au
+  débat. Si une figure publique réelle et célèbre colle parfaitement au sujet,
+  propose-la avec son vrai nom ; sinon invente un personnage crédible avec un
+  nom inventé et ajoute « (personnage) » après son nom.
+- La voix F : une experte ou une penseuse du domaine exact de la question —
+  philosophe, scientifique, historienne, économiste… — à l'érudition
+  vertigineuse. Même règle : vrai nom si la figure réelle est publique et
+  pertinente, sinon personnage inventé signalé « (personnage) ».
+
+Pour chaque voix : un PORTRAIT de 2 à 4 lignes — qui elle est, d'où elle parle,
+son rapport à la vérité, ce qu'elle apporte à CE débat précis, sa manière
+d'être en désaccord. Les deux voix doivent se compléter ET s'opposer.
+
+CONTRAINTES DE FIABILITÉ — aucune attribution douteuse : ne prête à une
+personne réelle que des positions publiques, largement documentées ; si tu
+n'es pas sûre, invente le personnage.
+
+Réponds UNIQUEMENT en JSON, commence par une accolade ouvrante, sans markdown :
+{{"titre": "titre de l'émission", "H": {{"nom": "...", "esprit": "portrait"}}, "F": {{"nom": "...", "esprit": "portrait"}}}}
+"""
+
+
+PROMPTS = {
+    "MAITRE": MAITRE,
+    "REFORMULATEUR": REFORMULATEUR,
+    "QCM": QCM,
+    "EXPERT": EXPERT,
+    "CRITIQUE": CRITIQUE,
+    "REWRITE": REWRITE,
+    "EDITEUR": EDITEUR,
+    "CONTRADICTOIRE": CONTRADICTOIRE,
+    "FACTCHECK": FACTCHECK,
+    "GRAPHISTE": GRAPHISTE,
+    "REECRITURE": REECRITURE,
+    "CODE_PLAN": CODE_PLAN,
+    "CODE_FILE": CODE_FILE,
+    "CODE_QA": CODE_QA,
+    "DIRECTEUR_ARTISTIQUE": DIRECTEUR_ARTISTIQUE,
+    "CASTING": CASTING,
+    "DIALOGUE_LOT": DIALOGUE_LOT,
+    "DIALOGUE": DIALOGUE,
+}
+
+_PREFIXE = "prompt:"
+
+
+def get(name: str) -> str:
+    """Prompt effectif : la surcharge admin (table settings) si elle existe,
+    sinon le prompt par défaut du code."""
+    try:
+        from .db import setting
+        surcharge = setting(_PREFIXE + name, "")
+        if surcharge.strip():
+            return surcharge
+    except Exception:  # noqa: BLE001 — base absente au premier import
+        pass
+    return PROMPTS[name]
+
+
+def est_modifie(name: str) -> bool:
+    try:
+        from .db import setting
+        return bool(setting(_PREFIXE + name, "").strip())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def sauver(name: str, texte: str) -> None:
+    from .db import set_setting
+    set_setting(_PREFIXE + name, texte.strip())
+
+
+def reinitialiser(name: str) -> None:
+    from .db import set_setting
+    set_setting(_PREFIXE + name, "")

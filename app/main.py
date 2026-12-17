@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import zipfile
 
 import uvicorn
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (HTMLResponse, JSONResponse, PlainTextResponse,
+                               RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import animation, config, engine, master, qcm, research, styles, timemag
+from . import agents, animation, config, engine, master, qcm, research, styles, timemag
 from .db import db, log_event
 from .dispatcher import dispatcher
 
@@ -33,16 +36,20 @@ async def home(request: Request):
 
 @app.post("/mission/new")
 async def new_mission(question: str = Form(...), context: str = Form(""),
-                      pages: int = Form(5)):
+                      pages: int = Form(5), casting: str = Form("defaut"),
+                      emission: str = Form(""), consignes: str = Form("")):
     if not question.strip():
         return RedirectResponse("/", status_code=303)
     pages = max(1, min(config.MAX_PAGES, pages or 5))
     conn = db()
     cur = conn.execute(
-        "INSERT INTO missions(question, context, options, status, phase)"
-        " VALUES (?, ?, ?, 'running', 'reformulation')",
+        "INSERT INTO missions(question, context, options, status, phase,"
+        ' "cast", emission_prompt) VALUES (?, ?, ?, \'running\', \'reformulation\','
+        " ?, ?)",
         (question.strip(), (context or "").strip(),
-         json.dumps({"pages": pages}, ensure_ascii=False)))
+         json.dumps({"pages": pages, "consignes": (consignes or "").strip()[:1200]},
+                    ensure_ascii=False),
+         "IA" if casting == "ia" else None, (emission or "").strip()[:2000]))
     conn.commit()
     mission_id = cur.lastrowid
     log_event(mission_id, "BIGONE", "Question reçue : analyse par l'IA maître")
@@ -99,6 +106,14 @@ async def mission_status(mission_id: int):
 async def mission_cancel(mission_id: int):
     engine.cancel(mission_id)
     return RedirectResponse(f"/mission/{mission_id}", status_code=303)
+
+
+@app.get("/api/mission/{mission_id}/charts")
+async def mission_charts(mission_id: int):
+    if not db().execute("SELECT id FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return {"charts": engine.charts_for(mission_id)}
 
 
 @app.get("/api/keys")
@@ -189,6 +204,26 @@ async def article_edit(request: Request, mission_id: int):
     return RedirectResponse(f"/mission/{mission_id}/article", status_code=303)
 
 
+@app.post("/mission/{mission_id}/article/rewrite")
+async def article_rewrite(request: Request, mission_id: int):
+    camp = db().execute("SELECT id, status FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    instruction = str(body.get("instruction", "")).strip() \
+        if isinstance(body, dict) else ""
+    if not instruction:
+        return JSONResponse({"error": "instruction vide"}, status_code=400)
+    if not engine.start_rewrite(mission_id, instruction):
+        return JSONResponse({"error": "une mission est déjà en cours"},
+                            status_code=409)
+    return {"ok": True}
+
+
 @app.post("/mission/{mission_id}/part/{n}/refaire")
 async def part_refaire(request: Request, mission_id: int, n: int):
     camp = db().execute("SELECT id FROM missions WHERE id = ?",
@@ -235,6 +270,36 @@ async def animation_export_state(mission_id: int):
     return animation.export_state(mission_id)
 
 
+@app.get("/mission/{mission_id}/zip")
+async def mission_zip(mission_id: int):
+    row = db().execute("SELECT id, code_manifest FROM missions WHERE id = ?",
+                       (mission_id,)).fetchone()
+    if not row or not row["code_manifest"]:
+        return JSONResponse({"error": "pas de projet code pour cette mission"},
+                            status_code=404)
+    try:
+        manifest = json.loads(row["code_manifest"])
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "manifest illisible"}, status_code=500)
+    code_dir = config.MEDIA_DIR / "code" / f"mission_{mission_id}"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in manifest.get("fichiers") or []:
+            path = str(f.get("path", "")).replace("\\", "/")
+            if not path or path.startswith("/") or ".." in path.split("/"):
+                continue
+            src = code_dir / path
+            if not src.is_file():
+                continue
+            z.write(src, path)
+    if not buf.getbuffer().nbytes:
+        return JSONResponse({"error": "fichiers introuvables"}, status_code=404)
+    return Response(
+        buf.getvalue(), media_type="application/zip",
+        headers={"Content-Disposition":
+                 f'attachment; filename="bigone-code-{mission_id}.zip"'})
+
+
 @app.get("/mission/{mission_id}/rapport", response_class=PlainTextResponse)
 async def rapport_page(mission_id: int):
     camp = db().execute("SELECT rapport FROM missions WHERE id = ?",
@@ -261,6 +326,42 @@ async def animation_manifest(mission_id: int):
     if not manifest:
         return JSONResponse({"error": "not found"}, status_code=404)
     return manifest
+
+
+@app.get("/prompts", response_class=HTMLResponse)
+async def prompts_page(request: Request):
+    lignes = []
+    for nom in agents.PROMPTS:
+        lignes.append({"nom": nom,
+                       "texte": agents.get(nom),
+                       "modifie": agents.est_modifie(nom)})
+    return templates.TemplateResponse(request, "prompts.html",
+                                      {"prompts": lignes})
+
+
+@app.post("/prompts/save")
+async def prompts_save(request: Request):
+    form = await request.form()
+    nom = str(form.get("nom", ""))
+    if nom in agents.PROMPTS:
+        agents.sauver(nom, str(form.get("texte", "")))
+    return RedirectResponse("/prompts", status_code=303)
+
+
+@app.post("/prompts/reset")
+async def prompts_reset(request: Request):
+    form = await request.form()
+    nom = str(form.get("nom", ""))
+    if nom in agents.PROMPTS:
+        agents.reinitialiser(nom)
+    return RedirectResponse("/prompts", status_code=303)
+
+
+@app.post("/prompts/reset_all")
+async def prompts_reset_all():
+    for nom in agents.PROMPTS:
+        agents.reinitialiser(nom)
+    return RedirectResponse("/prompts", status_code=303)
 
 
 @app.get("/keys", response_class=HTMLResponse)

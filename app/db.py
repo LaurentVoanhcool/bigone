@@ -130,6 +130,16 @@ CREATE TABLE IF NOT EXISTS searches (
     n_results INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS charts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id INTEGER NOT NULL REFERENCES missions(id),
+    titre TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT 'bar',
+    labels TEXT NOT NULL DEFAULT '[]',
+    datasets TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 MISSION_COLUMNS = {
@@ -138,6 +148,9 @@ MISSION_COLUMNS = {
     "article_edited": "TEXT",
     "animation": "TEXT",
     "animation_export": "TEXT",
+    "cast": "TEXT",
+    "emission_prompt": "TEXT",
+    "code_manifest": "TEXT",
 }
 
 
@@ -153,7 +166,7 @@ def db() -> sqlite3.Connection:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(missions)").fetchall()}
         for name, kind in MISSION_COLUMNS.items():
             if name not in cols:
-                conn.execute(f"ALTER TABLE missions ADD COLUMN {name} {kind}")
+                conn.execute(f'ALTER TABLE missions ADD COLUMN "{name}" {kind}')
         _local.conn = conn
     return conn
 

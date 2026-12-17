@@ -5,7 +5,7 @@ let audio = null;
 let fallbackTimer = null;
 let editMode = false;
 
-function speakName(sp) { return sp === "H" ? "Marc" : "Léa"; }
+function speakName(sp, sc) { return (sc && sc.name) || (sp === "H" ? "Julian" : "Éléa"); }
 
 function fallbackDelay(text) {
   return Math.max(4000, Math.min(20000, (text.length / 15) * 1000));
@@ -20,7 +20,7 @@ function showScene(i) {
   idx = Math.max(0, Math.min(MANIFEST.scenes.length - 1, i));
   const sc = MANIFEST.scenes[idx];
   document.getElementById("scene-img").src = `/media/${sc.svg}?v=${sc.n}-${Date.now() % 100000}`;
-  document.getElementById("subtitle").textContent = `${speakName(sc.speaker)} — ${sc.texte}`;
+  document.getElementById("subtitle").textContent = `${speakName(sc.speaker, sc)} — ${sc.texte}`;
   document.getElementById("scene-counter").textContent = `${idx + 1} / ${MANIFEST.scenes.length}`;
   document.getElementById("progress-bar").style.width =
     `${(100 * idx) / Math.max(1, MANIFEST.scenes.length - 1)}%`;

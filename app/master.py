@@ -59,12 +59,12 @@ async def plan(mission_id: int, llm) -> dict:
                  (json.dumps(options, ensure_ascii=False), mission_id))
     conn.commit()
     raw = await llm(mission_id, "IA MAÎTRE", [
-        {"role": "system", "content": agents.MAITRE.format(
+        {"role": "system", "content": agents.get("MAITRE").format(
             question=question, context=camp["context"] or "(aucun)",
             min_agents=3, max_agents=config.MAX_AGENTS,
             workflows=_workflows_text(), n_sections=pages,
             sections=", ".join(config.SECTION_ORDER))}],
-        max_tokens=2400, temperature=0.6)
+        max_tokens=2400, temperature=0.6, strong=True)
     data = extract_json(raw)
     if not isinstance(data, dict) or not data.get("agents") or not data.get("plan"):
         log_event(mission_id, "IA MAÎTRE",

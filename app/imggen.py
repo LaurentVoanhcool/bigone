@@ -43,10 +43,13 @@ async def _one_brief(mission_id: int, who: str, http: httpx.AsyncClient,
         for offset in range(len(keys)):
             key = keys[(idx + offset) % len(keys)]
             now = time.time()
-            key.window = [t for t in key.window if now - t < config.RPM_WINDOW_SECONDS]
-            if len(key.window) >= key.rpm_limit:
+            if not hasattr(key, "img_window"):
+                key.img_window = []
+            key.img_window = [t for t in key.img_window
+                              if now - t < config.RPM_WINDOW_SECONDS]
+            if len(key.img_window) >= config.IMG_RPM_PER_KEY:
                 continue
-            key.window.append(now)
+            key.img_window.append(now)
             try:
                 png = await one_image(http, key, prompt)
                 if png:
@@ -90,15 +93,16 @@ async def generate(mission_id: int, who: str, briefs: list[tuple[str, str]],
         if not hasattr(key, "window"):
             key.window = []
     sem = asyncio.Semaphore(max(2, len(keys) * config.IMG_CONCURRENCY_FACTOR))
+    async with httpx.AsyncClient(timeout=config.REQUEST_TIMEOUT) as http:
 
-    async def bounded(i: int, name: str, prompt: str):
-        async with sem:
-            return await _one_brief(mission_id, who, http, keys, i, name,
-                                    prompt, out_dir)
+        async def bounded(i: int, name: str, prompt: str):
+            async with sem:
+                return await _one_brief(mission_id, who, http, keys, i, name,
+                                        prompt, out_dir)
 
-    results = await asyncio.gather(
-        *(bounded(i, name, prompt) for i, (name, prompt) in enumerate(briefs)),
-        return_exceptions=True)
+        results = await asyncio.gather(
+            *(bounded(i, name, prompt) for i, (name, prompt) in enumerate(briefs)),
+            return_exceptions=True)
     paths: dict[str, str] = {}
     for r in results:
         if isinstance(r, Exception):

@@ -10,13 +10,25 @@ DB_PATH = DATA_DIR / "bigone.db"
 AGNES_BASE = os.environ.get("BIGONE_AGNES_BASE", "https://apihub.agnes-ai.com/v1")
 TEXT_MODEL = os.environ.get("BIGONE_TEXT_MODEL", "agnes-3.0-flash")
 TEXT_MODEL_FALLBACK = os.environ.get("BIGONE_TEXT_MODEL_FALLBACK", "agnes-2.5-flash")
+TEXT_MODEL_STRONG = os.environ.get("BIGONE_TEXT_MODEL_STRONG", "agnes-3.0-flash")
 IMAGE_MODEL = os.environ.get("BIGONE_IMAGE_MODEL", "agnes-image-2.5-flash")
 MEDIA_DIR = Path(os.environ.get("BIGONE_MEDIA", str(BASE_DIR / "media")))
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
+# Limites Agnes AI mesurées en décembre 2026, clé gratuite (pool PAR COMPTE) :
+# - texte : 10 RPM par clé (burst mesuré : 10 requêtes OK puis 429 net) ;
+# - image 1K : pas de 429 sur 8 générations séquentielles (~10 s par image,
+#   la latence limite plus que le RPM) ; docs officielles : RPM « dynamic »
+#   depuis le 29/10/2026, dernier chiffre dur : -50 % le 23/09/2026 ;
+# - vidéo : 2 RPM public / 1 réel (hors usage ici).
+# Les pools sont par COMPTE : 10 clés de 10 comptes différents = 10 pools
+# indépendants. Le parallélisme se fait ENTRE les clés, une requête à la
+# fois par clé (MAX_PARALLEL_PER_KEY = 1), soit ~100 RPM texte au total.
 RPM_WINDOW_SECONDS = 60.0
 DEFAULT_RPM_PER_KEY = 10
+IMG_RPM_PER_KEY = 20
 MAX_PARALLEL_PER_KEY = 1
+REASONING_EFFORT = os.environ.get("BIGONE_REASONING_EFFORT", "high")
 FAIL_QUARANTINE_SECONDS = 120.0
 FAIL_STREAK_LIMIT = 3
 REQUEST_TIMEOUT = 180.0
@@ -24,6 +36,7 @@ CALL_ROUNDS = 3
 CALL_ROUND_DELAY = 10.0
 LLM_RETRIES = 3
 RETRY_DELAY = 8.0
+LONGFORM_MAX_SEGMENTS = 4
 
 PAGE_WORDS = 500
 MAX_PAGES = 30
@@ -51,11 +64,20 @@ WORKFLOWS = {
     "comite": "chaque section passe par deux relectures croisées avant validité",
     "prospective": "scénarios contrastés, tendances, points de bascule, horizon",
     "audit": "vérification systématique des affirmations avant toute écriture",
+    "longform": "grande forme (roman, code, manifeste) : chapitres écrits l'un "
+                "après l'autre, chacun nourri du résumé glissant des précédents",
+    "code": "projet logiciel complet : plan de fichiers par un architecte, "
+            "code généré en parallèle fichier par fichier, QA d'intégration, "
+            "ZIP téléchargeable",
 }
 DEFAULT_WORKFLOW = "standard"
 
 QCM_COUNT = 8
 MAX_PARALLEL_AGENTS = 3
+CODE_MAX_FILES = 10
+CODE_MAX_TOKENS_PER_FILE = 4000
+CODE_MAX_SEGMENTS = 5
+CODE_QA_MAX_FIXES = 3
 
 RESEARCH_ANGLES = [
     ("factuel", "faits vérifiés, définitions, état des lieux"),
@@ -64,8 +86,10 @@ RESEARCH_ANGLES = [
     ("contrepoids", "points de vue opposés, critiques, limites"),
 ]
 RESEARCH_TIMEOUT = 15.0
-RESEARCH_MAX_PER_ENGINE = 4
-ENGINES = ["duckduckgo", "wikipedia", "arxiv", "crossref", "searx"]
+RESEARCH_MAX_PER_ENGINE = 6
+ENGINES = ["duckduckgo", "wikipedia", "wikipedia_en", "arxiv", "crossref",
+           "openalex", "pubmed", "stackexchange", "hackernews", "archive",
+           "searx", "github", "gnews", "reddit"]
 ENGINE_FAIL_RATE = 0.7
 ENGINE_MIN_TRIES = 3
 SOURCES_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BIGONE/1.0 "
@@ -103,6 +127,10 @@ SEARCH_PROVIDERS = {
                "help": "format : cléAPI|identifiantCX"},
     "brave": {"label": "Brave Search API",
               "help": "clé API Brave Search"},
+    "tavily": {"label": "Tavily Search API",
+               "help": "clé API Tavily (gratuite, 1 000 requêtes/mois)"},
+    "serper": {"label": "Serper.dev (Google)",
+               "help": "clé API Serper (gratuite, 2 500 crédits)"},
 }
 SEARCH_RESULTS_MAX = 6
 SEARCH_RPM_DEFAULT = 60

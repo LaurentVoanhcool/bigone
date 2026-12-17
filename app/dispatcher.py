@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 
 import httpx
@@ -84,10 +85,23 @@ class Dispatcher:
             await asyncio.sleep(max(0.05, wait))
 
     async def call(self, messages: list[dict], max_tokens: int = 1600,
-                   temperature: float = 0.85, key: KeyState | None = None) -> tuple[str, KeyState]:
-        """Appel LLM qui n'abandonne jamais sur une panne de clé : la clé
-        demandée (ou la moins chargée) d'abord, puis toutes les autres, puis
-        de nouveaux rounds sur tout le pool — config.CALL_ROUNDS fois."""
+                   temperature: float = 0.85, key: KeyState | None = None,
+                   strong: bool = False) -> tuple[str, KeyState]:
+        """Appel LLM simple : renvoie (texte, clé utilisée)."""
+        text, used, _finish = await self.call_detail(messages, max_tokens,
+                                                     temperature, key, strong)
+        return text, used
+
+    async def call_detail(self, messages: list[dict], max_tokens: int = 1600,
+                          temperature: float = 0.85, key: KeyState | None = None,
+                          strong: bool = False) -> tuple[str, KeyState, str]:
+        """Comme call(), mais renvoie aussi le finish_reason du modèle
+        (« length » = réponse tronquée par max_tokens). Appel LLM qui
+        n'abandonne jamais sur une panne de clé : la clé demandée (ou la moins
+        chargée) d'abord, puis toutes les autres, puis de nouveaux rounds sur
+        tout le pool — config.CALL_ROUNDS fois.
+        strong=True : utilise le modèle fort (config.TEXT_MODEL_STRONG) pour
+        les étapes de synthèse — comité, éditeur, fact-checker, maître."""
         last_error: Exception | None = None
         for round_i in range(config.CALL_ROUNDS):
             if round_i:
@@ -113,26 +127,80 @@ class Dispatcher:
                     async with k.lock:
                         k.in_flight += 1
                         try:
-                            return await self._execute(k, messages, max_tokens, temperature)
+                            return await self._execute(k, messages, max_tokens,
+                                                       temperature, strong)
                         finally:
                             k.in_flight -= 1
                 except Exception as exc:  # noqa: BLE001 — la clé suivante prend le relais
                     last_error = exc
         raise last_error or RuntimeError("Aucune clé API disponible")
 
+    async def call_long(self, messages: list[dict], max_tokens: int = 2600,
+                        temperature: float = 0.85, strong: bool = False,
+                        max_segments: int | None = None) -> str:
+        """Grands contenus : si le modèle s'arrête sur finish_reason « length »
+        (texte tronqué), on lui redemande la suite et on fusionne, jusqu'à
+        max_segments segments. Évite les textes coupés en plein milieu."""
+        segments = max_segments or config.LONGFORM_MAX_SEGMENTS
+        text, _key, finish = await self.call_detail(messages, max_tokens,
+                                                    temperature, None, strong)
+        chain = list(messages)
+        for _ in range(max(0, segments - 1)):
+            if finish != "length" or not text.strip():
+                break
+            chain = chain + [
+                {"role": "assistant", "content": text},
+                {"role": "user",
+                 "content": "Reprends EXACTEMENT là où tu t'es arrêté, sans "
+                            "répéter la moindre phrase déjà écrite, sans "
+                            "transition ni reprise au début, même style et "
+                            "mêmes exigences, jusqu'à la fin naturelle."}]
+            nxt, _key, finish = await self.call_detail(chain, max_tokens,
+                                                       temperature)
+            text = self._merge(text, nxt)
+        return text
+
+    @staticmethod
+    def _merge(text: str, nxt: str) -> str:
+        """Fusionne un segment tronqué avec sa suite en supprimant le
+        chevauchement si le modèle a répété la fin du segment précédent."""
+        nxt = nxt.strip()
+        if not nxt:
+            return text
+        limit = min(len(text), len(nxt), 400)
+        for size in range(limit, 7, -1):
+            if text[-size:] == nxt[:size]:
+                suite = nxt[size:]
+                if suite and (text[-1:].isalnum() or text[-1:] in '»"\'') \
+                        and suite[:1].isalnum():
+                    return text + " " + suite
+                return text + suite
+        if text.endswith(("\n", " ", "-")):
+            return text + nxt
+        if text.rstrip().endswith((".", "!", "?", ":", '"', "»")):
+            return text.rstrip() + "\n\n" + nxt
+        return text + nxt
+
     async def _execute(self, key: KeyState, messages: list[dict],
-                       max_tokens: int, temperature: float) -> tuple[str, KeyState]:
+                       max_tokens: int, temperature: float,
+                       strong: bool = False) -> tuple[str, KeyState]:
         await self._throttle(key)
         http = await self._http()
-        models = [config.TEXT_MODEL, config.TEXT_MODEL_FALLBACK]
+        models = [config.TEXT_MODEL_STRONG if strong and config.TEXT_MODEL_STRONG
+                  else config.TEXT_MODEL, config.TEXT_MODEL_FALLBACK]
+        if strong:
+            max_tokens = max(max_tokens, 4000)
         last_error = ""
         t0 = time.time()
         for model in models:
+            payload = {"model": model, "messages": messages,
+                       "max_tokens": max_tokens, "temperature": temperature}
+            if strong and config.REASONING_EFFORT:
+                payload["reasoning_effort"] = config.REASONING_EFFORT
             try:
                 resp = await http.post(
                     f"{config.AGNES_BASE}/chat/completions",
-                    json={"model": model, "messages": messages,
-                          "max_tokens": max_tokens, "temperature": temperature},
+                    json=payload,
                     headers={"Authorization": f"Bearer {key.api_key}"},
                 )
                 if resp.status_code == 429:
@@ -161,7 +229,8 @@ class Dispatcher:
                     if isinstance(usage, dict) else 0
                 key.fail_streak = 0
                 self._stats(key, True, tokens)
-                return text, key
+                finish = str(choice.get("finish_reason") or "")
+                return text, key, finish
             except Exception as exc:  # noqa: BLE001
                 last_error = str(exc)
         key.fail_streak += 1
@@ -184,17 +253,58 @@ dispatcher = Dispatcher()
 
 
 def extract_json(text: str) -> list | dict | None:
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.startswith("json"):
-            text = text[4:]
-    start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
+    """Extrait le JSON d'une réponse LLM en tolérant les erreurs classiques :
+    bloc de code markdown ```json, texte avant/après, virgules traînantes,
+    guillemets typographiques et crochets/accolades fermants manquants."""
+    text = (text or "").strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)\s*```", text, re.S)
+    if fence:
+        text = fence.group(1).strip()
+    start = min([i for i in (text.find("["), text.find("{")) if i >= 0],
+                default=-1)
     if start < 0:
         return None
-    for end in range(len(text), start, -1):
-        try:
-            return json.loads(text[start:end])
-        except Exception:  # noqa: BLE001
+    ouvrant, fermant = ("[", "]") if text[start] == "[" else ("{", "}")
+    depth = 0
+    end = -1
+    in_str = False
+    esc = False
+    for i in range(start, len(text)):
+        c = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
             continue
+        if c == '"':
+            in_str = True
+        elif c == ouvrant:
+            depth += 1
+        elif c == fermant:
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    if end < 0:
+        end = len(text)
+    candidat = text[start:end]
+    essais = [candidat,
+              re.sub(r",\s*([}\]])", r"\1", candidat),
+              re.sub(r",\s*([}\]])", r"\1",
+                     candidat.replace("\u00ab", '"').replace("\u00bb", '"')
+                     .replace("\u201c", '"').replace("\u201d", '"'))]
+    for essai in essais:
+        try:
+            return json.loads(essai)
+        except Exception:  # noqa: BLE001 — essai suivant
+            continue
+    for essai in essais:
+        for manques in (fermant, fermant * 2, fermant * 3, "])", "]})"):
+            try:
+                return json.loads(essai + manques)
+            except Exception:  # noqa: BLE001 — essai suivant
+                continue
     return None

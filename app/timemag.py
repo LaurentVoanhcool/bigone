@@ -49,7 +49,7 @@ async def _briefing(mission_id: int, llm) -> dict:
                              (mission_id,)).fetchone())
     try:
         raw = await llm(mission_id, "DIRECTEUR ARTISTIQUE", [
-            {"role": "system", "content": agents.DIRECTEUR_ARTISTIQUE.format(
+            {"role": "system", "content": agents.get("DIRECTEUR_ARTISTIQUE").format(
                 question=camp["question"],
                 article=(camp["article"] or camp["question"])[:8000])}],
             max_tokens=1800, temperature=0.7)
