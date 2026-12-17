@@ -1,0 +1,187 @@
+"""Client Agnes AI compatible OpenAI — pool de clés, RPM individuel par clé,
+circuit breaker, 1 requête simultanée par clé.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import httpx
+
+from . import config
+from .db import db
+
+
+class KeyState:
+    def __init__(self, key_id: int, api_key: str, label: str, rpm_limit: int) -> None:
+        self.key_id = key_id
+        self.api_key = api_key
+        self.label = label
+        self.rpm_limit = max(1, rpm_limit)
+        self.in_flight = 0
+        self.fail_streak = 0
+        self.quarantined_until = 0.0
+        self.window: list[float] = []
+        self.lock = asyncio.Lock()
+
+    def rpm_used(self, now: float) -> int:
+        return len([t for t in self.window if now - t < config.RPM_WINDOW_SECONDS])
+
+    def available(self, now: float) -> bool:
+        return self.quarantined_until <= now and self.in_flight < config.MAX_PARALLEL_PER_KEY
+
+
+class Dispatcher:
+    def __init__(self) -> None:
+        self.states: dict[int, KeyState] = {}
+        self.client: httpx.AsyncClient | None = None
+        self._lock = asyncio.Lock()
+
+    async def _http(self) -> httpx.AsyncClient:
+        if self.client is None or self.client.is_closed:
+            self.client = httpx.AsyncClient(timeout=config.REQUEST_TIMEOUT)
+        return self.client
+
+    async def refresh(self) -> list[KeyState]:
+        rows = db().execute(
+            "SELECT id, api_key, label, rpm_limit FROM api_keys WHERE active = 1 ORDER BY id"
+        ).fetchall()
+        async with self._lock:
+            live = {r["id"] for r in rows}
+            for kid in list(self.states):
+                if kid not in live:
+                    del self.states[kid]
+            for r in rows:
+                if r["id"] not in self.states:
+                    self.states[r["id"]] = KeyState(r["id"], r["api_key"], r["label"] or "", r["rpm_limit"])
+                else:
+                    self.states[r["id"]].rpm_limit = max(1, r["rpm_limit"])
+            return list(self.states.values())
+
+    def _stats(self, state: KeyState, ok: bool, tokens: int) -> None:
+        conn = db()
+        conn.execute(
+            "INSERT INTO key_stats(key_id, requests_total, requests_ok, requests_fail,"
+            " tokens_total, last_used) VALUES (?, 1, ?, ?, ?, datetime('now'))"
+            " ON CONFLICT(key_id) DO UPDATE SET requests_total = requests_total + 1,"
+            " requests_ok = requests_ok + excluded.requests_ok,"
+            " requests_fail = requests_fail + excluded.requests_fail,"
+            " tokens_total = tokens_total + excluded.tokens_total,"
+            " last_used = datetime('now')",
+            (state.key_id, 1 if ok else 0, 0 if ok else 1, tokens),
+        )
+        conn.commit()
+
+    async def _throttle(self, state: KeyState) -> None:
+        while True:
+            now = time.time()
+            state.window = [t for t in state.window if now - t < config.RPM_WINDOW_SECONDS]
+            if len(state.window) < state.rpm_limit:
+                state.window.append(now)
+                return
+            wait = config.RPM_WINDOW_SECONDS - (now - state.window[0]) + 0.05
+            await asyncio.sleep(max(0.05, wait))
+
+    async def call(self, messages: list[dict], max_tokens: int = 1600,
+                   temperature: float = 0.85, key: KeyState | None = None) -> tuple[str, KeyState]:
+        """Appel LLM qui n'abandonne jamais sur une panne de clé : la clé
+        demandée (ou la moins chargée) d'abord, puis toutes les autres, puis
+        de nouveaux rounds sur tout le pool — config.CALL_ROUNDS fois."""
+        last_error: Exception | None = None
+        for round_i in range(config.CALL_ROUNDS):
+            if round_i:
+                await asyncio.sleep(config.CALL_ROUND_DELAY)
+            states = await self.refresh()
+            if not states:
+                raise RuntimeError("Aucune clé API configurée")
+            now = time.time()
+            if key is not None:
+                order = [s for s in states if s.key_id == key.key_id]
+                order += [s for s in states
+                          if s.key_id != key.key_id and s.available(now)]
+            else:
+                order = [s for s in states if s.available(now)]
+            if not order:
+                last_error = RuntimeError(
+                    "Toutes les clés sont en quarantine/rate limit")
+                continue
+            order.sort(key=lambda s: (s.key_id != (key.key_id if key else -1),
+                                      s.in_flight, s.rpm_used(now), s.fail_streak))
+            for k in order:
+                try:
+                    async with k.lock:
+                        k.in_flight += 1
+                        try:
+                            return await self._execute(k, messages, max_tokens, temperature)
+                        finally:
+                            k.in_flight -= 1
+                except Exception as exc:  # noqa: BLE001 — la clé suivante prend le relais
+                    last_error = exc
+        raise last_error or RuntimeError("Aucune clé API disponible")
+
+    async def _execute(self, key: KeyState, messages: list[dict],
+                       max_tokens: int, temperature: float) -> tuple[str, KeyState]:
+        await self._throttle(key)
+        http = await self._http()
+        models = [config.TEXT_MODEL, config.TEXT_MODEL_FALLBACK]
+        last_error = ""
+        t0 = time.time()
+        for model in models:
+            try:
+                resp = await http.post(
+                    f"{config.AGNES_BASE}/chat/completions",
+                    json={"model": model, "messages": messages,
+                          "max_tokens": max_tokens, "temperature": temperature},
+                    headers={"Authorization": f"Bearer {key.api_key}"},
+                )
+                if resp.status_code == 429:
+                    last_error = "429 rate limit"
+                    await asyncio.sleep(5)
+                    continue
+                if resp.status_code >= 400:
+                    body = (resp.text or "")[:300]
+                    last_error = f"HTTP {resp.status_code} ({model}) : {body}"
+                    continue
+                data = resp.json()
+                text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                tokens = data.get("usage", {}).get("total_tokens", 0)
+                key.fail_streak = 0
+                self._stats(key, True, tokens)
+                return text, key
+            except Exception as exc:  # noqa: BLE001
+                last_error = str(exc)
+        key.fail_streak += 1
+        if key.fail_streak >= config.FAIL_STREAK_LIMIT:
+            key.quarantined_until = time.time() + config.FAIL_QUARANTINE_SECONDS
+        self._stats(key, False, 0)
+        raise RuntimeError(f"Clé {key.label or key.key_id} : {last_error}")
+
+    async def rpm_view(self) -> list[dict]:
+        states = await self.refresh()
+        now = time.time()
+        return [{"key_id": s.key_id, "label": s.label or f"clé {s.key_id}",
+                 "rpm_limit": s.rpm_limit, "rpm_used": s.rpm_used(now),
+                 "in_flight": s.in_flight,
+                 "quarantined": s.quarantined_until > now,
+                 "fail_streak": s.fail_streak} for s in states]
+
+
+dispatcher = Dispatcher()
+
+
+def extract_json(text: str) -> list | dict | None:
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.startswith("json"):
+            text = text[4:]
+    start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
+    if start < 0:
+        return None
+    for end in range(len(text), start, -1):
+        try:
+            return json.loads(text[start:end])
+        except Exception:  # noqa: BLE001
+            continue
+    return None

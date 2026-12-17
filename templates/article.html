@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}UNIVERSAL — Article #{{ camp.id }}{% endblock %}
+{% block body %}
+<div class="head-actions">
+  <a class="btn" href="/mission/{{ camp.id }}">Retour à la mission</a>
+  <a class="btn" href="/mission/{{ camp.id }}/rapport">Le rapport</a>
+</div>
+{% set imgs = imgs_view %}
+<div class="article-frame">
+  {% if imgs.get('couverture_svg') %}
+  <img class="cover-time" src="/media/{{ imgs['couverture_svg'] }}" alt="Couverture SUPER TIME MAGAZINE">
+  {% endif %}
+  {{ camp.article_html | safe }}
+</div>
+{% endblock %}

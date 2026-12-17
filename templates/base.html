@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}UNIVERSAL{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<nav class="nav">
+  <a class="brand" href="/">UNIVERSAL</a>
+  <a href="/">Nouvelle mission</a>
+  <a href="/keys">Clés API</a>
+</nav>
+<main class="wrap">
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

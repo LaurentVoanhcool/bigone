@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}UNIVERSAL — Clés API{% endblock %}
+{% block body %}
+<h1>Clés API — pool multi-clés</h1>
+<p class="meta">Une clé par ligne. Chaque clé a son propre quota RPM ; quand une clé
+dépasse son RPM, elle est mise en pause puis reprend automatiquement.</p>
+<form method="post" action="/keys/add" class="keys-form">
+  <textarea name="api_key" rows="4" required placeholder="Une clé par ligne..."></textarea>
+  <input name="label" placeholder="Étiquette (ex : agnes-1)">
+  <input name="rpm_limit" type="number" min="1" value="10">
+  <button class="btn primary">Ajouter</button>
+</form>
+<section class="hud-row">
+  <div class="block">
+    <h3>État live du pool <small>RPM individuel, pause automatique si dépassement</small></h3>
+    <div id="keys-live" class="rpm-list"><span class="meta">chargement…</span></div>
+  </div>
+</section>
+<script>
+async function pollKeys() {
+  try {
+    const r = await fetch("/api/keys");
+    if (!r.ok) return;
+    const s = await r.json();
+    document.getElementById("keys-live").innerHTML = (s.keys || []).map(k =>
+      `<div class="agent">${esc(k.label)} — ${k.rpm_used}/${k.rpm_limit} rpm` +
+      (k.quarantined ? ` <b class="warn">en pause</b>` : "") +
+      (k.in_flight ? ` <span class="meta">· en cours</span>` : "") + `</div>`).join("")
+      || '<span class="meta">aucune clé configurée</span>';
+  } catch (e) { /* on retente */ }
+}
+function esc(x) {
+  return String(x ?? "").replace(/[&<>"']/g,
+    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+pollKeys();
+setInterval(pollKeys, 3000);
+</script>
+<table class="keys-table">
+  <tr><th>ID</th><th>Étiquette</th><th>RPM</th><th>OK</th><th>KO</th><th>État</th><th></th></tr>
+  {% for k in keys %}
+  <tr>
+    <td>{{ k.id }}</td><td>{{ k.label }}</td><td>{{ k.rpm_limit }}</td>
+    <td>{{ k.ok }}</td><td>{{ k.fails }}</td>
+    <td>{{ 'active' if k.active else 'désactivée' }}</td>
+    <td class="row-actions">
+      <form method="post" action="/keys/{{ k.id }}/toggle"><button>{{ 'Désactiver' if k.active else 'Activer' }}</button></form>
+      <form method="post" action="/keys/{{ k.id }}/delete"><button class="danger">Supprimer</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+  {% if not keys %}<tr><td colspan="7" class="meta">Aucune clé : ajoute-en au moins une pour lancer une mission.</td></tr>{% endif %}
+</table>
+{% endblock %}

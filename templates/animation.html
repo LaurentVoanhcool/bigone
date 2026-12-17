@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}UNIVERSAL — Animation #{{ camp.id }}{% endblock %}
+{% block body %}
+<div class="player-head">
+  <a class="btn" href="/mission/{{ camp.id }}">Retour à la mission</a>
+  <a class="btn" href="/mission/{{ camp.id }}/article">L'article</a>
+</div>
+<div class="player-shell">
+  <div id="stage">
+    <img id="scene-img" alt="scène">
+    <div id="subtitle" class="subtitle"></div>
+  </div>
+  <div class="controls">
+    <button id="btn-prev" class="ctl" title="Scène précédente">⏮</button>
+    <button id="btn-play" class="ctl big" title="Lecture / pause">▶</button>
+    <button id="btn-next" class="ctl" title="Scène suivante">⏭</button>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <span id="scene-counter" class="counter">— / —</span>
+  </div>
+  <div id="player-note" class="hint"></div>
+</div>
+<script>window.MISSION_ID = {{ camp.id }};</script>
+<script src="/static/js/player.js"></script>
+{% endblock %}

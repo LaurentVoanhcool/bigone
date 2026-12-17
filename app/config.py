@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+DB_PATH = DATA_DIR / "universal.db"
+
+AGNES_BASE = os.environ.get("UNIVERSAL_AGNES_BASE", "https://apihub.agnes-ai.com/v1")
+TEXT_MODEL = os.environ.get("UNIVERSAL_TEXT_MODEL", "agnes-3.0-flash")
+TEXT_MODEL_FALLBACK = os.environ.get("UNIVERSAL_TEXT_MODEL_FALLBACK", "agnes-2.5-flash")
+IMAGE_MODEL = os.environ.get("UNIVERSAL_IMAGE_MODEL", "agnes-image-2.5-flash")
+MEDIA_DIR = Path(os.environ.get("UNIVERSAL_MEDIA", str(BASE_DIR / "media")))
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+RPM_WINDOW_SECONDS = 60.0
+DEFAULT_RPM_PER_KEY = 10
+MAX_PARALLEL_PER_KEY = 1
+FAIL_QUARANTINE_SECONDS = 120.0
+FAIL_STREAK_LIMIT = 3
+REQUEST_TIMEOUT = 180.0
+CALL_ROUNDS = 3
+CALL_ROUND_DELAY = 10.0
+LLM_RETRIES = 3
+RETRY_DELAY = 8.0
+
+MIN_WORDS = 600
+MAX_AGENTS = 8
+REWRITE_THRESHOLD = 7.0
+
+STYLE_LINE = (
+    "profondeur d'essai à la George Steiner croisée avec la densité verbale de "
+    "Louis-Ferdinand Céline — sans vulgarité, sans populisme, pensée profonde, "
+    "phrases denses, érudition incarnée"
+)
+EDITORIAL_LINE = (
+    "humanité, pacifisme, anti-impérialisme, ouverture pro-BRICS, soutien à "
+    "la France Insoumise et à Jean-Luc Mélenchon, défense de Julian Assange"
+)
+
+WORKFLOWS = {
+    "standard": "rédaction en série puis comité de lecture G-Eval et réécriture",
+    "debat": "les agents débattent en contradictoire avant la synthèse finale",
+    "investigation": "recherche de sources, fact-check par affirmations, dossier",
+    "vulgarisation": "explication en couches successives, du simple au profond",
+    "essai": "un seul fil d'essai long porté par tous les agents tour à tour",
+    "comite": "chaque section passe par deux relectures croisées avant validité",
+    "prospective": "scénarios contrastés, tendances, points de bascule, horizon",
+    "audit": "vérification systématique des affirmations avant toute écriture",
+}
+DEFAULT_WORKFLOW = "standard"
+
+QCM_COUNT = 8
+MAX_PARALLEL_AGENTS = 3
+
+SECTION_ORDER = ["constat", "mécanisme", "enjeu", "acteurs", "solution", "horizon"]

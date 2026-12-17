@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}UNIVERSAL — Mission #{{ camp.id }}{% endblock %}
+{% block body %}
+<header class="campaign-head">
+  <h1>#{{ camp.id }} — {{ camp.question }}</h1>
+  <div class="head-actions">
+    {% if camp.status == 'done' %}
+    <a class="btn" href="/mission/{{ camp.id }}/article">L'article</a>
+    <a class="btn" href="/mission/{{ camp.id }}/animation">L'animation</a>
+    <a class="btn" href="/mission/{{ camp.id }}/rapport">Le rapport</a>
+    {% endif %}
+    {% if camp.status == 'running' or camp.status == 'qcm' %}
+    <form method="post" action="/mission/{{ camp.id }}/cancel"><button class="btn danger">Annuler</button></form>
+    {% endif %}
+  </div>
+</header>
+
+<div id="loader" class="loader {% if camp.status == 'done' %}hidden{% endif %}">
+  <div class="spinner"></div>
+  <div id="loader-text">L'IA maître analyse la question et prépare le dispositif…</div>
+</div>
+
+<section id="qcm-block" class="qcm hidden">
+  <h2>QCM interactif <small>généré par l'IA pour cette question — 30 secondes, ou tout par défaut</small></h2>
+  <form id="qcm-form" onsubmit="return submitQcm(event)"></form>
+  <div class="qcm-actions">
+    <button type="button" class="btn" onclick="fillDefaults()">Tout remplir par défaut</button>
+    <button type="button" class="btn primary" onclick="sendQcm()">Lancer la production en bulk</button>
+  </div>
+</section>
+
+<section id="master-block" class="hud-row hidden">
+  <div class="block">
+    <h3>IA maître &amp; dispositif</h3>
+    <div id="master-view"></div>
+  </div>
+  <div class="block">
+    <h3>Comité recruté <small>par l'IA, pour cette question</small></h3>
+    <div id="agents-list" class="agents-list"></div>
+  </div>
+</section>
+
+<section class="hud-row">
+  <div class="block">
+    <h3>Sections</h3>
+    <div id="parts-list" class="parts-list"></div>
+  </div>
+  <div class="block">
+    <h3>Pool de clés <small>RPM individuel, pause automatique</small></h3>
+    <div id="rpm-list" class="rpm-list"></div>
+  </div>
+</section>
+
+<section id="images-block" class="hud-row hidden">
+  <div class="block wide">
+    <h3>SUPER TIME MAGAZINE <small>couverture &amp; illustrations du comité</small></h3>
+    <div id="images-list" class="images-list"></div>
+  </div>
+</section>
+
+<section class="hud-row">
+  <div class="block wide">
+    <h3>Journal</h3>
+    <div id="event-feed" class="event-feed"></div>
+  </div>
+</section>
+
+<script>window.MISSION_ID = {{ camp.id }}; window.STATUS = "{{ camp.status }}";</script>
+<script src="/static/js/mission.js"></script>
+{% endblock %}

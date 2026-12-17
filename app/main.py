@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+import asyncio
+import json
+
+import uvicorn
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import animation, config, engine, master, qcm, timemag
+from .db import db, log_event
+from .dispatcher import dispatcher
+
+app = FastAPI(title="UNIVERSAL")
+templates = Jinja2Templates(directory=str(config.BASE_DIR / "templates"))
+app.mount("/static", StaticFiles(directory=str(config.BASE_DIR / "static")), name="static")
+app.mount("/media", StaticFiles(directory=str(config.MEDIA_DIR)), name="media")
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    missions = db().execute(
+        "SELECT m.*, (SELECT COUNT(*) FROM parts p WHERE p.mission_id = m.id"
+        " AND p.content IS NOT NULL) AS done,"
+        " (m.animation IS NOT NULL) AS has_anim FROM missions m"
+        " ORDER BY m.id DESC LIMIT 50").fetchall()
+    return templates.TemplateResponse(request, "index.html",
+                                      {"missions": missions,
+                                       "workflows": config.WORKFLOWS})
+
+
+@app.post("/mission/new")
+async def new_mission(question: str = Form(...), context: str = Form("")):
+    if not question.strip():
+        return RedirectResponse("/", status_code=303)
+    conn = db()
+    cur = conn.execute(
+        "INSERT INTO missions(question, context, status, phase)"
+        " VALUES (?, ?, 'running', 'analyse')",
+        (question.strip()[:2000], (context or "").strip()[:200000]))
+    conn.commit()
+    mission_id = cur.lastrowid
+    log_event(mission_id, "UNIVERSAL", "Question reçue : analyse par l'IA maître")
+    engine.start(mission_id)
+    return RedirectResponse(f"/mission/{mission_id}", status_code=303)
+
+
+@app.get("/mission/{mission_id}", response_class=HTMLResponse)
+async def mission_page(request: Request, mission_id: int):
+    camp = db().execute("SELECT * FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(request, "mission.html",
+                                      {"camp": camp})
+
+
+@app.get("/api/mission/{mission_id}")
+async def mission_status(mission_id: int):
+    camp = db().execute("SELECT * FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    conn = db()
+    parts = [dict(r) for r in conn.execute(
+        "SELECT n, title, agent, section_type, status, score FROM parts"
+        " WHERE mission_id = ? ORDER BY n", (mission_id,)).fetchall()]
+    agents = [dict(r) for r in conn.execute(
+        "SELECT name, domain, angle, justification FROM agents"
+        " WHERE mission_id = ? ORDER BY id", (mission_id,)).fetchall()]
+    events = [dict(r) for r in conn.execute(
+        "SELECT ts, who, msg, kind FROM events WHERE mission_id = ?"
+        " ORDER BY id DESC LIMIT 40", (mission_id,)).fetchall()]
+    try:
+        rpms = await dispatcher.rpm_view()
+    except Exception:  # noqa: BLE001
+        rpms = []
+    try:
+        mview = json.loads(camp["master_json"] or "{}")
+    except Exception:  # noqa: BLE001
+        mview = {}
+    return {"mission": {"id": camp["id"], "question": camp["question"],
+                        "status": camp["status"], "phase": camp["phase"],
+                        "workflow": camp["workflow"]},
+            "master": {k: mview.get(k, "") for k in
+                       ("maitre", "type_contenu", "strategie", "public")},
+            "agents": agents, "parts": parts, "events": events, "rpm": rpms,
+            "images": timemag.for_mission(mission_id)}
+
+
+@app.post("/mission/{mission_id}/cancel")
+async def mission_cancel(mission_id: int):
+    engine.cancel(mission_id)
+    return RedirectResponse(f"/mission/{mission_id}", status_code=303)
+
+
+@app.get("/api/keys")
+async def keys_api():
+    try:
+        rpms = await dispatcher.rpm_view()
+    except Exception:  # noqa: BLE001
+        rpms = []
+    return {"keys": rpms}
+
+
+@app.get("/api/mission/{mission_id}/qcm")
+async def qcm_get(mission_id: int):
+    camp = db().execute("SELECT id, status FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    questions = qcm.questions_for(mission_id)
+    return {"questions": questions,
+            "answered": camp["status"] != "qcm",
+            "ready": bool(questions)}
+
+
+@app.post("/mission/{mission_id}/qcm")
+async def qcm_post(request: Request, mission_id: int):
+    camp = db().execute("SELECT id, status FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    answers = body.get("answers") if isinstance(body, dict) else {}
+    if not isinstance(answers, dict):
+        answers = {}
+    qcm.apply(mission_id, answers)
+    db().execute("UPDATE missions SET status = 'running', phase = 'production'"
+                 " WHERE id = ?", (mission_id,))
+    db().commit()
+    engine.start(mission_id)
+    return RedirectResponse(f"/mission/{mission_id}", status_code=303)
+
+
+@app.get("/mission/{mission_id}/article", response_class=HTMLResponse)
+async def article_page(request: Request, mission_id: int):
+    camp = db().execute("SELECT * FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(
+        request, "article.html",
+        {"camp": camp, "imgs_view": timemag.for_mission(mission_id)})
+
+
+@app.get("/mission/{mission_id}/rapport", response_class=PlainTextResponse)
+async def rapport_page(mission_id: int):
+    camp = db().execute("SELECT rapport FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return PlainTextResponse("introuvable", status_code=404)
+    return camp["rapport"] or "(rapport non encore assemblé)"
+
+
+@app.get("/mission/{mission_id}/animation", response_class=HTMLResponse)
+async def animation_page(request: Request, mission_id: int):
+    manifest = animation.manifest_for(mission_id)
+    if not manifest:
+        return RedirectResponse(f"/mission/{mission_id}", status_code=303)
+    return templates.TemplateResponse(request, "animation.html",
+                                      {"camp": db().execute(
+                                          "SELECT * FROM missions WHERE id = ?",
+                                          (mission_id,)).fetchone()})
+
+
+@app.get("/api/mission/{mission_id}/animation")
+async def animation_manifest(mission_id: int):
+    manifest = animation.manifest_for(mission_id)
+    if not manifest:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return manifest
+
+
+@app.get("/keys", response_class=HTMLResponse)
+async def keys_page(request: Request):
+    keys = db().execute(
+        "SELECT k.*, COALESCE(s.requests_ok, 0) AS ok, COALESCE(s.requests_fail, 0) AS fails"
+        " FROM api_keys k LEFT JOIN key_stats s ON s.key_id = k.id ORDER BY k.id").fetchall()
+    return templates.TemplateResponse(request, "keys.html", {"keys": keys})
+
+
+@app.post("/keys/add")
+async def keys_add(api_key: str = Form(...), label: str = Form(""),
+                   rpm_limit: int = Form(config.DEFAULT_RPM_PER_KEY)):
+    keys = [line.strip() for line in api_key.splitlines() if line.strip()]
+    for i, key in enumerate(keys):
+        key_label = label.strip() or "clé"
+        suffix = f" {i + 1}" if len(keys) > 1 else ""
+        db().execute("INSERT INTO api_keys(api_key, label, rpm_limit) VALUES (?, ?, ?)",
+                     (key, f"{key_label}{suffix}", max(1, rpm_limit)))
+    db().commit()
+    return RedirectResponse("/keys", status_code=303)
+
+
+@app.post("/keys/{key_id}/toggle")
+async def keys_toggle(key_id: int):
+    db().execute("UPDATE api_keys SET active = 1 - active WHERE id = ?", (key_id,))
+    db().commit()
+    return RedirectResponse("/keys", status_code=303)
+
+
+@app.post("/keys/{key_id}/delete")
+async def keys_delete(key_id: int):
+    db().execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
+    db().execute("DELETE FROM key_stats WHERE key_id = ?", (key_id,))
+    db().commit()
+    return RedirectResponse("/keys", status_code=303)
+
+
+def main() -> None:
+    uvicorn.run(app, host="127.0.0.1", port=8602, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

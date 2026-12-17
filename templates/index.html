@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}UNIVERSAL — chat multi-agents{% endblock %}
+{% block body %}
+<header class="hero">
+  <h1>UNIVERSAL</h1>
+  <p>Un comité d'experts recrutés par l'IA pour <em>n'importe quelle</em> question.
+     L'IA maître définit elle-même les agents, la stratégie et le plan à partir de ta question.</p>
+</header>
+
+<section class="ask">
+  <form method="post" action="/mission/new">
+    <label for="question">Ta question (tout domaine)</label>
+    <textarea id="question" name="question" rows="3" required
+      placeholder="Ex : Faut-il craindre l'effondrement des pollinisateurs ?"></textarea>
+
+    <label for="context">Fenêtre de contexte <small>(facultatif — colle ici tout ce que tu veux :
+      documents, contraintes, extraits, données… la fenêtre est très grande)</small></label>
+    <textarea id="context" name="context" rows="18" class="big-context"
+      placeholder="Contexte libre, très grand : documents, notes, extraits, chiffres…"></textarea>
+
+    <div class="hint">Au lancement, une clé API prépare le dispositif (agents, plan, workflow) ;
+      tout le reste tourne ensuite en bulk sur le pool de clés.</div>
+    <button class="btn primary">Lancer la mission</button>
+  </form>
+</section>
+
+<section class="history">
+  <h2>Missions récentes</h2>
+  <ul class="missions">
+    {% for m in missions %}
+    <li>
+      <a href="/mission/{{ m.id }}">#{{ m.id }} — {{ m.question }}</a>
+      <span class="meta">{{ m.status }} · {{ m.phase }} · {{ m.done }} sections</span>
+      {% if m.status == 'done' %}
+      <a class="mini" href="/mission/{{ m.id }}/article">article</a>
+      {% if m.has_anim %}<a class="mini" href="/mission/{{ m.id }}/animation">animation</a>{% endif %}
+      <a class="mini" href="/mission/{{ m.id }}/rapport">rapport</a>
+      {% endif %}
+    </li>
+    {% endfor %}
+    {% if not missions %}<li class="meta">Aucune mission pour l'instant.</li>{% endif %}
+  </ul>
+</section>
+{% endblock %}
