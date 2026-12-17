@@ -36,7 +36,7 @@ async function showScene(i) {
     img.alt = "scène";
     stageSvg.appendChild(img);
   }
-  document.getElementById("subtitle").textContent = `${speakName(sc.speaker, sc)} — ${sc.texte}`;
+  document.getElementById("scene-text").textContent = `${speakName(sc.speaker, sc)} — ${sc.texte}`;
   document.getElementById("scene-counter").textContent = `${idx + 1} / ${MANIFEST.scenes.length}`;
   document.getElementById("progress-bar").style.width =
     `${(100 * idx) / Math.max(1, MANIFEST.scenes.length - 1)}%`;

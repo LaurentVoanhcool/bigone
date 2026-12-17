@@ -105,7 +105,7 @@ STYLE_PRESETS = {
     "klimt": "Gustav Klimt, gold leaf ornament, Byzantine mosaic patterns, "
              "symbolist sensuality, flat decorative gold fields",
     "schiele": "Egon Schiele, raw expressive outlines, angular contorted "
-               "figures, muted flesh tones, naked emotion",
+               "figures, muted flesh tones, intense emotion",
     "moebius": "Moebius (Jean Giraud), ligne claire sci-fi, pastel desert "
                "palettes, vast surreal landscapes, crisp ink",
     "bilal": "Enki Bilal, chalky gritty textures, steel-blue and rust "
@@ -119,6 +119,22 @@ STYLE_PRESETS = {
 }
 STYLE_INSTRUCTION = ("editorial magazine illustration, dramatic lighting, "
                      "rich texture, no text in the image")
+
+# Garde-fou IMAGE, gravé dans le code (hors des prompts admin : il ne peut
+# JAMAIS être désactivé ni modifié par une surcharge de prompt) :
+# 1) tout prompt d'image est nettoyé des mots de nudité/érotisme ci-dessous ;
+# 2) l'interdiction explicite est ajoutée à la FIN de chaque prompt envoyé
+#    au modèle d'image (styles, scènes, couverture, tout).
+IMAGE_BANNED_WORDS = [
+    "nu", "nus", "nue", "nues", "nudité", "nudite", "nudes", "nudity",
+    "naked", "nakedness", "érotique", "erotique", "erotic", "erotica",
+    "sexy", "sexe", "sex", "porn", "porno", "pornographique", "pornographic",
+    "torse nu", "topless", "bottomless", "lingerie", "érotisme", "erotisme",
+]
+IMAGE_NUDITY_BAN = ("STRICT RULE, NON-NEGOTIABLE: absolutely no nudity, no "
+                    "nude figures, no naked body, no partially clothed or "
+                    "erotic content, no sexualized content of any kind; all "
+                    "figures fully clothed, decent and non-sexualized")
 
 SEARCH_PROVIDERS = {
     "bing": {"label": "Bing Web Search API",

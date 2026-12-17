@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 import time
 import uuid
 from pathlib import Path
@@ -18,10 +19,23 @@ from .db import db, log_event
 IMAGE_ROUNDS = 2
 
 
+def sanitize_image_prompt(prompt: str) -> str:
+    """Garde-fou nudité/érotisme, gravé dans le code : appliqué à TOUT prompt
+    d'image (styles, scènes, couverture), avant tout envoi au modèle. Les
+    mots interdits sont retirés et l'interdiction explicite est ajoutée —
+    aucune surcharge de prompt admin ne peut contourner ce filtre."""
+    texte = prompt or ""
+    for mot in config.IMAGE_BANNED_WORDS:
+        texte = re.sub(rf"\b{re.escape(mot)}\b", "figure habillée", texte,
+                       flags=re.IGNORECASE)
+    return f"{texte.strip()} — {config.IMAGE_NUDITY_BAN}"
+
+
 async def one_image(http: httpx.AsyncClient, key, prompt: str) -> bytes | None:
     resp = await http.post(
         f"{config.AGNES_BASE}/images/generations",
-        json={"model": config.IMAGE_MODEL, "prompt": prompt[:1000],
+        json={"model": config.IMAGE_MODEL,
+              "prompt": sanitize_image_prompt(prompt)[:1000],
               "n": 1, "size": "1024x1024", "response_format": "b64_json"},
         headers={"Authorization": f"Bearer {key.api_key}"})
     if resp.status_code == 429:
