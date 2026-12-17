@@ -96,9 +96,11 @@ async def generate(mission_id: int, who: str, briefs: list[tuple[str, str]],
             return await _one_brief(mission_id, who, http, keys, i, name,
                                     prompt, out_dir)
 
-    results = await asyncio.gather(
-        *(bounded(i, name, prompt) for i, (name, prompt) in enumerate(briefs)),
-        return_exceptions=True)
+    results = []
+    async with httpx.AsyncClient(timeout=120.0) as http:
+        results = await asyncio.gather(
+            *(bounded(i, name, prompt) for i, (name, prompt) in enumerate(briefs)),
+            return_exceptions=True)
     paths: dict[str, str] = {}
     for r in results:
         if isinstance(r, Exception):
