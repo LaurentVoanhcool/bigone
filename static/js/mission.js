@@ -52,20 +52,19 @@ function renderQcm(questions) {
   const form = document.getElementById("qcm-form");
   form.innerHTML = questions.map((q, i) => {
     const id = esc(String(q.id));
+    const defaults = Array.isArray(q.default) ? q.default : [q.default];
     let body = "";
-    if (q.type === "multi") {
-      body = (q.options || []).map(o =>
-        `<label class="opt"><input type="checkbox" name="${id}" value="${esc(o)}"` +
-        `${(q.default || []).includes(o) ? " checked" : ""}> ${esc(o)}</label>`).join("");
-    } else if (q.type === "text") {
+    if (q.type === "text") {
       body = `<input type="text" name="${id}" value="${esc(q.default || "")}" placeholder="facultatif">`;
     } else {
       body = (q.options || []).map(o =>
-        `<label class="opt"><input type="radio" name="${id}" value="${esc(o)}"` +
-        `${o === q.default ? " checked" : ""}> ${esc(o)}</label>`).join("");
+        `<label class="opt"><input type="checkbox" name="${id}" value="${esc(o)}"` +
+        `${defaults.includes(o) ? " checked" : ""}> ${esc(o)}</label>`).join("");
+      body += `<input type="text" class="qcm-other" name="${id}__autre"` +
+        ` placeholder="ou propose ta propre réponse / complète (libre)">`;
     }
     return `<div class="qcm-q"><div class="qcm-label">${i + 1}. ${esc(q.label)}` +
-      ` <small>(${q.type === "multi" ? "plusieurs choix" : q.type === "text" ? "texte libre" : "un choix"})</small></div>${body}</div>`;
+      ` <small>(${q.type === "text" ? "texte libre" : "cases à cocher + réponse libre"})</small></div>${body}</div>`;
   }).join("");
 }
 
@@ -80,14 +79,21 @@ function collectAnswers() {
   if (!QCM_DATA || !QCM_DATA.ready) return answers;
   for (const q of QCM_DATA.questions) {
     const id = String(q.id);
-    if (q.type === "multi") {
-      answers[id] = [...form.querySelectorAll(`[name="${CSS.escape(id)}"]:checked`)]
-        .map(el => el.value);
-    } else if (q.type === "text") {
+    if (q.type === "text") {
       answers[id] = form.querySelector(`[name="${CSS.escape(id)}"]`)?.value || "";
+      continue;
+    }
+    const cochees = [...form.querySelectorAll(`[name="${CSS.escape(id)}"]:checked`)]
+      .map(el => el.value);
+    const autre = (form.querySelector(`[name="${CSS.escape(id)}__autre"]`)?.value || "").trim();
+    if (autre) {
+      if (!cochees.length) {
+        answers[id] = autre;
+      } else {
+        answers[id] = cochees.concat(autre.split(/\s*[,;]\s*/).filter(Boolean));
+      }
     } else {
-      const picked = form.querySelector(`[name="${CSS.escape(id)}"]:checked`);
-      answers[id] = picked ? picked.value : (q.default || "");
+      answers[id] = cochees;
     }
   }
   return answers;

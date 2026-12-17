@@ -71,8 +71,40 @@ ENGINE_MIN_TRIES = 3
 SOURCES_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BIGONE/1.0 "
                       "(recherche locale; contact: local)")
 
-ANIM_AI_IMAGES = 5
+ANIM_AI_IMAGES = 14
 ANIM_WORDS_PER_MINUTE = 150
 ANIM_MINUTES = 10
+DIALOGUE_LOT_SCENES = 10
+IMG_CONCURRENCY_FACTOR = 2
+
+STYLE_PRESETS = {
+    "klimt": "Gustav Klimt, gold leaf ornament, Byzantine mosaic patterns, "
+             "symbolist sensuality, flat decorative gold fields",
+    "schiele": "Egon Schiele, raw expressive outlines, angular contorted "
+               "figures, muted flesh tones, naked emotion",
+    "moebius": "Moebius (Jean Giraud), ligne claire sci-fi, pastel desert "
+               "palettes, vast surreal landscapes, crisp ink",
+    "bilal": "Enki Bilal, chalky gritty textures, steel-blue and rust "
+             "palette, dystopian heavy atmosphere",
+    "wiesenfeld": "Aron Wiesenfeld, cinematic narrative painting, lone "
+                  "figure in atmospheric dusk light, muted realism",
+    "hopper": "Edward Hopper, stark light and shadow, solitary figures, "
+              "quiet American melancholy, strong diagonals",
+    "ghibli": "Studio Ghibli, hand-painted lush backgrounds, warm nostalgic "
+              "light, gentle wonder, painterly clouds",
+}
+STYLE_INSTRUCTION = ("editorial magazine illustration, dramatic lighting, "
+                     "rich texture, no text in the image")
+
+SEARCH_PROVIDERS = {
+    "bing": {"label": "Bing Web Search API",
+             "help": "clé API Azure Cognitive Services"},
+    "google": {"label": "Google Custom Search JSON",
+               "help": "format : cléAPI|identifiantCX"},
+    "brave": {"label": "Brave Search API",
+              "help": "clé API Brave Search"},
+}
+SEARCH_RESULTS_MAX = 6
+SEARCH_RPM_DEFAULT = 60
 
 SECTION_ORDER = ["constat", "mécanisme", "enjeu", "acteurs", "solution", "horizon"]

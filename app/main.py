@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import animation, config, engine, master, qcm, research, timemag
+from . import animation, config, engine, master, qcm, research, styles, timemag
 from .db import db, log_event
 from .dispatcher import dispatcher
 
@@ -268,10 +268,51 @@ async def keys_page(request: Request):
     keys = db().execute(
         "SELECT k.*, COALESCE(s.requests_ok, 0) AS ok, COALESCE(s.requests_fail, 0) AS fails"
         " FROM api_keys k LEFT JOIN key_stats s ON s.key_id = k.id ORDER BY k.id").fetchall()
+    search_keys = db().execute(
+        "SELECT * FROM search_keys ORDER BY id").fetchall()
     return templates.TemplateResponse(
         request, "keys.html",
         {"keys": keys, "engines": research.engines_view(),
-         "actifs": research.engines_actifs()})
+         "actifs": research.engines_actifs(),
+         "search_keys": search_keys,
+         "providers": config.SEARCH_PROVIDERS,
+         "styles": styles.view()})
+
+
+@app.post("/styles")
+async def styles_save(request: Request):
+    form = await request.form()
+    choisis = form.getlist("styles")
+    styles.set_styles_actifs([str(c) for c in choisis])
+    return RedirectResponse("/keys", status_code=303)
+
+
+@app.post("/search-keys/add")
+async def search_keys_add(provider: str = Form(...), api_key: str = Form(...),
+                          rpm_limit: int = Form(config.SEARCH_RPM_DEFAULT)):
+    provider = provider.strip().lower()
+    if provider in config.SEARCH_PROVIDERS and api_key.strip():
+        db().execute(
+            "INSERT INTO search_keys(provider, api_key, rpm_limit)"
+            " VALUES (?, ?, ?)",
+            (provider, api_key.strip(), max(1, rpm_limit)))
+        db().commit()
+    return RedirectResponse("/keys", status_code=303)
+
+
+@app.post("/search-keys/{key_id}/toggle")
+async def search_keys_toggle(key_id: int):
+    db().execute("UPDATE search_keys SET active = 1 - active WHERE id = ?",
+                 (key_id,))
+    db().commit()
+    return RedirectResponse("/keys", status_code=303)
+
+
+@app.post("/search-keys/{key_id}/delete")
+async def search_keys_delete(key_id: int):
+    db().execute("DELETE FROM search_keys WHERE id = ?", (key_id,))
+    db().commit()
+    return RedirectResponse("/keys", status_code=303)
 
 
 @app.post("/keys/add")

@@ -52,6 +52,9 @@ label { display: block; margin: 1rem 0 .3rem; font-weight: bold; }
 .qcm input[type="text"] { margin-top: .3rem; }
 .qcm-actions { display: flex; gap: .8rem; margin-top: 1rem; }
 .qcm-actions .btn { margin-top: 0; }
+.qcm-other { display: block; margin-top: .4rem; width: 100%; }
+.styles-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .4rem; margin: .8rem 0; }
+.styles-grid .opt { font-weight: normal; }
 .status-débat, .status-fact-check { color: #9a6a00; }
 .player-head { margin-bottom: 1rem; }
 .player-shell { max-width: 1000px; margin: 0 auto; }

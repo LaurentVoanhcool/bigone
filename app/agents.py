@@ -197,6 +197,42 @@ Réponds STRICTEMENT en JSON :
     "prompt": "prompt image en anglais pour cette section, même style"}}]}}"""
 
 
+DIALOGUE_LOT = """Tu es le SCÉNARISTE de l'animation BIGONE : un diaporama
+d'environ {minutes} minutes, dialogue homme/femme en français qui doit être
+PASSIONNANT, INTELLECTUEL, LUDIQUE et FASCINANT — jamais un résumé plat.
+Tu écris le dialogue PAR LOTS pour éviter toute troncature : ce lot contient
+les scènes {debut} à {fin} sur {n_scenes} au total.
+
+Question de départ : « {question} »
+Article du comité (source unique du dialogue) :
+---
+{article}
+---
+Scènes déjà écrites (continuité : ne répète rien, enchaîne naturellement) :
+{deja}
+
+Règles d'écriture du dialogue :
+- Léa (F) et Marc (H) sont deux esprits vifs qui S'AFFRONTENT et se
+  régalent : questions qui déstabilisent, réponses qui surprennent,
+  désaccords féconds, retournements, exemples concrets et inattendus.
+- Chaque scène apporte une idée NOUVELLE : anecdote précise, chiffre,
+  citation détournée, expérience de pensée, point de bascule historique.
+- Varier les registres : étonnement, ironie fine, gravité, émerveillement.
+- Terminer les scènes sur des tensions ou questions ouvertes.
+- Aucune formule de politesse, aucune répétition, aucun jargon non expliqué.
+- 1 à 3 phrases denses par scène ; l'alternance Léa/Marc continue : la
+  scène {debut} est parlée par {speaker}.
+
+Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
+{motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre"),
+"image" (courte description VISUELLE en anglais de ce que montre la scène).
+
+Réponds STRICTEMENT en JSON :
+{{"scenes": [{{"n": {debut}, "speaker": "{speaker}", "texte": "...",
+  "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
+
+
+
 REFORMULATEUR = """Tu es le REFORMULATEUR de BIGONE. Avant TOUTE action du
 comité, tu reformules la demande de l'utilisateur de façon claire, précise
 et exploitable, pour ne jamais partir sur de mauvaises bases.

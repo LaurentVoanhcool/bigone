@@ -109,6 +109,27 @@ CREATE TABLE IF NOT EXISTS engines (
     last_ok TEXT,
     last_fail TEXT
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS search_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    api_key TEXT NOT NULL,
+    rpm_limit INTEGER NOT NULL DEFAULT 60,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS searches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id INTEGER NOT NULL REFERENCES missions(id),
+    agent TEXT NOT NULL DEFAULT '',
+    query TEXT NOT NULL DEFAULT '',
+    engine TEXT NOT NULL DEFAULT '',
+    n_results INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 MISSION_COLUMNS = {
@@ -140,4 +161,17 @@ def db() -> sqlite3.Connection:
 def log_event(mission_id: int, who: str, msg: str, kind: str = "info") -> None:
     db().execute("INSERT INTO events(mission_id, who, msg, kind) VALUES (?, ?, ?, ?)",
                  (mission_id, who, msg[:400], kind))
+    db().commit()
+
+
+def setting(key: str, default: str = "") -> str:
+    row = db().execute("SELECT value FROM settings WHERE key = ?",
+                       (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    db().execute(
+        "INSERT INTO settings(key, value) VALUES (?, ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
     db().commit()

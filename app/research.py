@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from datetime import datetime
 from html import unescape
 
@@ -164,6 +165,126 @@ async def searx(http: httpx.AsyncClient, query: str, max_results: int) -> list[d
 FETCHERS = {"duckduckgo": duckduckgo, "wikipedia": wikipedia, "arxiv": arxiv,
             "crossref": crossref, "searx": searx}
 
+_SEARCH_WINDOWS: dict[int, list[float]] = {}
+
+
+def _clean_key_value(raw: str) -> tuple[str, str]:
+    """Google CSE : « clé|cx » ; sinon (clé, '')."""
+    raw = (raw or "").strip()
+    if "|" in raw:
+        key, cx = raw.split("|", 1)
+        return key.strip(), cx.strip()
+    return raw, ""
+
+
+async def bing(http: httpx.AsyncClient, key_row, query: str,
+               max_results: int) -> list[dict]:
+    api_key, _ = _clean_key_value(key_row["api_key"])
+    data = await _get(
+        http, "https://api.bing.microsoft.com/v7.0/search",
+        params={"q": query, "count": max_results, "mkt": "fr-FR"},
+        headers={"Ocp-Apim-Subscription-Key": api_key})
+    if not data:
+        return []
+    out = []
+    try:
+        for hit in json.loads(data).get("webPages", {}).get("value", [])[:max_results]:
+            out.append({"kind": "bing", "title": hit.get("name", "")[:200],
+                        "href": hit.get("url", "")[:400],
+                        "body": hit.get("snippet", "")[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def google_cse(http: httpx.AsyncClient, key_row, query: str,
+                     max_results: int) -> list[dict]:
+    api_key, cx = _clean_key_value(key_row["api_key"])
+    if not cx:
+        raise ValueError("clé Google : format cléAPI|CX")
+    data = await _get(
+        http, "https://www.googleapis.com/customsearch/v1",
+        params={"key": api_key, "cx": cx, "q": query, "num": max_results})
+    if not data:
+        return []
+    out = []
+    try:
+        for hit in json.loads(data).get("items", [])[:max_results]:
+            out.append({"kind": "google", "title": hit.get("title", "")[:200],
+                        "href": hit.get("link", "")[:400],
+                        "body": hit.get("snippet", "")[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def brave(http: httpx.AsyncClient, key_row, query: str,
+                max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://api.search.brave.com/res/v1/web/search",
+        params={"q": query, "count": max_results},
+        headers={"X-Subscription-Token": (key_row["api_key"] or "").strip(),
+                 "Accept": "application/json"})
+    if not data:
+        return []
+    out = []
+    try:
+        for hit in json.loads(data).get("web", {}).get("results", [])[:max_results]:
+            out.append({"kind": "brave", "title": hit.get("title", "")[:200],
+                        "href": hit.get("url", "")[:400],
+                        "body": hit.get("description", "")[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+PROVIDER_FETCHERS = {"bing": bing, "google": google_cse, "brave": brave}
+
+
+def search_keys_actifs() -> list:
+    return [dict(r) for r in db().execute(
+        "SELECT * FROM search_keys WHERE active = 1 ORDER BY id").fetchall()]
+
+
+def _search_key_available(key: dict, now: float) -> bool:
+    win = _SEARCH_WINDOWS.setdefault(key["id"], [])
+    key["window"] = [t for t in win if now - t < config.RPM_WINDOW_SECONDS]
+    return len(key["window"]) < key["rpm_limit"]
+
+
+def _search_key_stamp(key: dict, now: float) -> None:
+    _SEARCH_WINDOWS.setdefault(key["id"], []).append(now)
+
+
+def _record_search(mission_id: int, agent: str, query: str,
+                   engine: str, n: int) -> None:
+    db().execute(
+        "INSERT INTO searches(mission_id, agent, query, engine, n_results)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (mission_id, agent[:60], query[:300], engine[:40], n))
+    db().commit()
+
+
+async def _run_provider(http: httpx.AsyncClient, key: dict, agent: str,
+                        query: str, mission_id: int) -> list[dict]:
+    """Un grand moteur (Bing/Google/Brave) : RPM respecté, bascule sinon."""
+    now = time.time()
+    if not _search_key_available(key, now):
+        _record_search(mission_id, agent, query,
+                       f"{key['provider']}(rpm)", 0)
+        return []
+    try:
+        fetch = PROVIDER_FETCHERS[key["provider"]]
+        docs = await fetch(http, key, query, config.SEARCH_RESULTS_MAX)
+        _search_key_stamp(key, now)
+        _engine_record(key["provider"], bool(docs))
+        _record_search(mission_id, agent, query, key["provider"], len(docs))
+        return docs
+    except Exception:  # noqa: BLE001
+        _engine_record(key["provider"], False)
+        _record_search(mission_id, agent, query, key["provider"], 0)
+        return []
+
 
 def _engine_record(name: str, ok: bool) -> None:
     conn = db()
@@ -213,7 +334,9 @@ async def _run_engine(http: httpx.AsyncClient, name: str, query: str,
 
 async def gather(mission_id: int, question: str,
                  sous_questions: list[str] | None = None) -> int:
-    """Les agents de recherche par angle moissonnent tous les moteurs actifs."""
+    """Les agents de recherche par angle moissonnent les GRANDS moteurs
+    (Bing/Google/Brave, clés admin, RPM respecté) PUIS les moteurs libres
+    sans inscription ; tout est journalisé dans la table searches."""
     conn = db()
     base = _keywords(question)
     sous = [q for q in (sous_questions or []) if isinstance(q, str) and q.strip()]
@@ -223,16 +346,26 @@ async def gather(mission_id: int, question: str,
                         f"{base} {label}" if label != "factuel" else base))
     for i, sq in enumerate(sous[:4]):
         queries.append((f"AGENT SOUS-QUESTION {i + 1}", _keywords(sq)))
+    queries = [(a, q) for a, q in queries if q]
     actifs = engines_actifs()
     domain = _domain_words(question, *sous)
+    providers = [k for k in search_keys_actifs()
+                 if k["provider"] in PROVIDER_FETCHERS]
+    log_event(mission_id, "LEECHER",
+              f"Requêtes : {', '.join(q for _, q in queries)} | moteurs libres :"
+              f" {', '.join(actifs)} | grands moteurs : "
+              f"{', '.join(k['provider'] for k in providers) or 'aucun (clés admin)'}",
+              "info")
     async with httpx.AsyncClient() as http:
         tasks = []
         for agent, q in queries:
-            if not q:
-                continue
+            for i, key in enumerate(providers):
+                tasks.append(_run_provider(http, dict(key, window=[]),
+                                           agent, q, mission_id))
             for engine in actifs:
-                tasks.append(_run_engine(http, engine, q,
-                                         config.RESEARCH_MAX_PER_ENGINE))
+                tasks.append(_run_engine_logged(http, engine, agent, q,
+                                                mission_id,
+                                                config.RESEARCH_MAX_PER_ENGINE))
         results = await asyncio.gather(*tasks, return_exceptions=True)
     n, dropped = 0, 0
     seen: set[str] = set()
@@ -256,8 +389,31 @@ async def gather(mission_id: int, question: str,
     conn.commit()
     log_event(mission_id, "LEECHER",
               f"{n} documents pertinents ({dropped} écartés) via "
-              f"{', '.join(actifs)} — {len(queries)} agents de recherche", "ok")
+              f"{', '.join(actifs + [k['provider'] for k in providers])}"
+              f" — {len(queries)} agents de recherche", "ok")
     return n
+
+
+async def _run_engine_logged(http: httpx.AsyncClient, name: str, agent: str,
+                             query: str, mission_id: int,
+                             max_results: int) -> list[dict]:
+    docs = await _run_engine(http, name, query, max_results)
+    _record_search(mission_id, agent, query, name, len(docs))
+    return docs
+
+
+def report_data(mission_id: int) -> dict:
+    """Tout ce que la recherche a fait : requêtes, moteurs, résultats."""
+    searches = [dict(r) for r in db().execute(
+        "SELECT agent, query, engine, n_results FROM searches"
+        " WHERE mission_id = ? ORDER BY id", (mission_id,)).fetchall()]
+    sources = [dict(r) for r in db().execute(
+        "SELECT kind, title, url, body FROM sources WHERE mission_id = ?"
+        " ORDER BY kind, id", (mission_id,)).fetchall()]
+    images = [dict(r) for r in db().execute(
+        "SELECT section, prompt, artiste FROM images WHERE mission_id = ?"
+        " ORDER BY id", (mission_id,)).fetchall()]
+    return {"searches": searches, "sources": sources, "images": images}
 
 
 def retrieve(mission_id: int, title: str, limit: int = 3) -> list[dict]:
