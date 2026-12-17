@@ -36,9 +36,29 @@ def _words(minutes: float = config.ANIM_MINUTES) -> int:
     return int(minutes * config.ANIM_WORDS_PER_MINUTE)
 
 
+def _clean_scene(s, n: int) -> dict | None:
+    if not isinstance(s, dict):
+        return None
+    texte = str(s.get("texte", "")).strip()
+    if not texte:
+        return None
+    return {
+        "n": n,
+        "speaker": "H" if str(s.get("speaker", "F")).upper().startswith("H") else "F",
+        "texte": texte[:700],
+        "motif": s.get("motif") if s.get("motif") in MOTIFS else "abstrait",
+        "palette": s.get("palette") if s.get("palette") in PALETTES else "rouge",
+        "image": str(s.get("image", ""))[:300],
+    }
+
+
+def _sentences(article: str, question: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", article or question)
+            if len(s.strip()) > 30] or [question]
+
+
 def _fallback_dialogue(question: str, article: str, titre: str) -> dict:
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", article or question)
-                 if len(s.strip()) > 30] or [question]
+    sentences = _sentences(article, question)
     scenes, i = [], 0
     while len(scenes) < MAX_SCENES and i < len(sentences):
         bloc = " ".join(sentences[i:i + 2])
@@ -63,65 +83,103 @@ def _validate(data, question: str, article: str) -> dict | None:
     scenes = data.get("scenes")
     if not isinstance(scenes, list) or len(scenes) < 5:
         return None
-    clean = []
-    for s in scenes:
-        if not isinstance(s, dict):
-            continue
-        texte = str(s.get("texte", "")).strip()
-        if not texte:
-            continue
-        clean.append({
-            "n": len(clean) + 1,
-            "speaker": "H" if str(s.get("speaker", "F")).upper().startswith("H") else "F",
-            "texte": texte[:700],
-            "motif": s.get("motif") if s.get("motif") in MOTIFS else "abstrait",
-            "palette": s.get("palette") if s.get("palette") in PALETTES else "rouge",
-            "image": str(s.get("image", ""))[:300],
-        })
+    clean = [c for s in scenes if (c := _clean_scene(s, 0))]
+    for i, c in enumerate(clean):
+        c["n"] = i + 1
     if len(clean) < 5:
         return None
     return {"titre": str(data.get("titre") or question)[:160], "scenes": clean}
 
 
 async def _dialogue(mission_id: int, llm) -> dict:
+    """Dialogue écrit PAR LOTS de scènes : un lot qui déborde ou renvoie
+    du JSON cassé ne détruit plus tout le dialogue — les lots suivants
+    continuent, les manques sont complétés par l'article."""
     camp = dict(db().execute("SELECT * FROM missions WHERE id = ?",
                              (mission_id,)).fetchone())
     article = camp["article_edited"] or camp["article"] or camp["question"]
     question = camp["question_claire"] or camp["question"]
     words = _words()
     n_scenes = max(MIN_SCENES, words // SCENE_WORDS)
-    try:
-        raw = await llm(mission_id, "SCÉNARISTE", [
-            {"role": "system", "content": agents.DIALOGUE.format(
-                question=question, article=article[:9000], words=words,
-                minutes=config.ANIM_MINUTES,
-                wpm=config.ANIM_WORDS_PER_MINUTE, n_scenes=n_scenes,
-                motifs=", ".join(MOTIFS))}],
-            max_tokens=3500, temperature=0.8)
-        data = _validate(extract_json(raw), question, article)
-        if data:
+    lot_size = config.DIALOGUE_LOT_SCENES
+    scenes: list[dict] = []
+    titre = ""
+    echecs_consecutifs = 0
+    for debut in range(1, n_scenes + 1, lot_size):
+        fin = min(debut + lot_size - 1, n_scenes)
+        deja = "\n".join(f"{s['n']}. {s['speaker']} : {s['texte'][:110]}"
+                         for s in scenes[-4:]) or "(aucune — premier lot)"
+        speaker = "F" if debut % 2 == 1 else "H"
+        try:
+            raw = await llm(mission_id, "SCÉNARISTE", [
+                {"role": "system", "content": agents.DIALOGUE_LOT.format(
+                    question=question, article=article[:7000],
+                    minutes=config.ANIM_MINUTES, wpm=config.ANIM_WORDS_PER_MINUTE,
+                    words=words, n_scenes=n_scenes, debut=debut, fin=fin,
+                    lot=lot_size, deja=deja, speaker=speaker,
+                    motifs=", ".join(MOTIFS))}],
+                max_tokens=2600, temperature=0.85)
+            data = extract_json(raw)
+            lot_scenes = data.get("scenes") if isinstance(data, dict) else None
+            if not isinstance(lot_scenes, list) or not lot_scenes:
+                raise ValueError("lot sans scènes")
+            avant = len(scenes)
+            for s in lot_scenes:
+                clean = _clean_scene(s, len(scenes) + 1)
+                if clean:
+                    scenes.append(clean)
+            titre = titre or str(data.get("titre") or "").strip()[:160]
+            echecs_consecutifs = 0
             log_event(mission_id, "SCÉNARISTE",
-                      f"Dialogue : {len(data['scenes'])} scènes", "ok")
-            return data
-        raise ValueError("dialogue inexploitable")
-    except Exception as exc:  # noqa: BLE001 — l'animation ne doit jamais bloquer
+                      f"Lot scènes {debut}–{fin} : {len(scenes) - avant} scène(s)", "ok")
+        except Exception as exc:  # noqa: BLE001 — le lot suivant prend le relais
+            echecs_consecutifs += 1
+            log_event(mission_id, "SCÉNARISTE",
+                      f"Lot scènes {debut}–{fin} inexploitable"
+                      f" ({str(exc)[:90]}) → le suivant continue", "warn")
+            if echecs_consecutifs >= 3:
+                break
+    if len(scenes) < 8:
         log_event(mission_id, "SCÉNARISTE",
-                  f"Repli rule-based : {str(exc)[:120]}", "warn")
-        return _fallback_dialogue(question, article, question[:120])
+                  "Dialogue LLM trop maigre → repli rule-based", "warn")
+        return _fallback_dialogue(question, article, titre or question[:120])
+    if len(scenes) < n_scenes:
+        sentences = _sentences(article, question)
+        i = 0
+        while len(scenes) < n_scenes and i < len(sentences):
+            scenes.append({
+                "n": len(scenes) + 1,
+                "speaker": "F" if len(scenes) % 2 == 0 else "H",
+                "texte": sentences[i][:600],
+                "motif": MOTIFS[len(scenes) % len(MOTIFS)],
+                "palette": list(PALETTES)[len(scenes) % len(PALETTES)],
+                "image": "",
+            })
+            i += 1
+    scenes = scenes[:MAX_SCENES]
+    for i, s in enumerate(scenes):
+        s["n"] = i + 1
+    log_event(mission_id, "SCÉNARISTE",
+              f"Dialogue complet : {len(scenes)} scènes", "ok")
+    return {"titre": titre or question[:120], "scenes": scenes}
 
 
 async def _ai_images(mission_id: int, scenes: list[dict]) -> dict[int, str]:
-    """Images IA liées au dialogue : quelques scènes clés, style cohérent."""
+    """Images IA liées au dialogue : de nombreuses scènes clés, en parallèle
+    sur toutes les clés, style tournant parmi les presets d'artistes."""
     n = len(scenes)
     if n == 0:
         return {}
-    step = max(1, n // max(1, config.ANIM_AI_IMAGES))
-    cibles = list(range(0, n, step))[:config.ANIM_AI_IMAGES]
+    n_images = min(n, max(config.ANIM_AI_IMAGES, n // 3))
+    step = max(1, n // n_images)
+    cibles = list(range(0, n, step))[:n_images]
+    presets = [config.STYLE_PRESETS[k] for k in config.STYLE_PRESETS]
     briefs = []
-    for i in cibles:
+    for j, i in enumerate(cibles):
         sc = scenes[i]
         desc = sc.get("image") or sc["texte"][:200]
-        briefs.append((f"scene{i}", f"{desc}. {VOICE_STYLE}"))
+        style = presets[j % len(presets)]
+        briefs.append((f"scene{i}", f"{desc}. {style}. {config.STYLE_INSTRUCTION}"))
     if not briefs:
         return {}
     paths = await imggen.generate(mission_id, "ILLUSTRATEUR ANIMATION", briefs,
@@ -294,8 +352,11 @@ async def _audio(mission_id: int, scenes: list[dict], out_dir) -> int:
     return done
 
 
-async def build(mission_id: int, llm) -> dict | None:
-    """Scénario → images IA des scènes clés → SVG lisibles → voix → manifeste."""
+async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
+                ) -> dict | None:
+    """Scénario → images IA des scènes clés → SVG lisibles → voix → manifeste.
+    Les images de style (générées en avance pendant la production) habillent
+    les scènes sans image dédiée."""
     data = await _dialogue(mission_id, llm)
     camp = dict(db().execute("SELECT question, question_claire FROM missions"
                              " WHERE id = ?", (mission_id,)).fetchone())
@@ -304,6 +365,14 @@ async def build(mission_id: int, llm) -> dict | None:
     out_dir.mkdir(parents=True, exist_ok=True)
     _set_export(mission_id, {"state": "none"})
     images = await _ai_images(mission_id, data["scenes"])
+    style_pool = [p for p in (style_images or {}).values() if p]
+    if style_pool:
+        libres = [s["n"] for s in data["scenes"] if s["n"] not in images]
+        for j, n_scene in enumerate(libres):
+            images[n_scene] = style_pool[j % len(style_pool)]
+        log_event(mission_id, "ANIMATION",
+                  f"{len(libres)} scène(s) habillée(s) avec les images de style "
+                  f"pré-générées", "ok")
     total = len(data["scenes"])
     manifest_scenes = []
     for s in data["scenes"]:

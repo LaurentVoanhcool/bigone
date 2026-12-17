@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from . import agents, animation, config, master, qcm, research, timemag, typo
+from . import agents, animation, config, master, qcm, research, styles, timemag, typo
 from .db import db, log_event
 from .dispatcher import dispatcher, extract_json
 
@@ -346,6 +346,18 @@ async def _run_impl(mission_id: int) -> None:
     prefs = qcm.prefs_view(mission_id)
     workflow = _camp(mission_id)["workflow"] or config.DEFAULT_WORKFLOW
     conn = db()
+    camp = _camp(mission_id)
+    question_travail = camp["question_claire"] or camp["question"]
+    sous_early = []
+    try:
+        sous_early = json.loads(camp["sous_questions"] or "[]")
+    except Exception:  # noqa: BLE001
+        pass
+    style_task = styles.start_style_images(
+        mission_id, question_travail,
+        (sous_early or []) + [p["angle"] for p in conn.execute(
+            "SELECT DISTINCT angle FROM parts WHERE mission_id = ? AND angle"
+            " != ''", (mission_id,)).fetchall()])
     if not redo:
         n_sources = conn.execute(
             "SELECT COUNT(*) FROM sources WHERE mission_id = ?",
@@ -424,9 +436,17 @@ async def _run_impl(mission_id: int) -> None:
         _set(mission_id, phase="terminée")
         return
     options = _options(mission_id)
+    style_images: dict[str, str] = {}
+    if not style_task.done():
+        _set(mission_id, phase="images de style (parallèle)")
+    try:
+        style_images = await style_task
+    except Exception as exc:  # noqa: BLE001 — les images ne bloquent jamais
+        log_event(mission_id, "STYLE IMAGES",
+                  f"Échec (non bloquant) : {str(exc)[:150]}", "warn")
     if options.get("animation", True):
         _set(mission_id, phase="animation")
-        await animation.build(mission_id, _llm)
+        await animation.build(mission_id, _llm, style_images)
     if options.get("time_magazine", True):
         _set(mission_id, phase="super time magazine")
         try:
@@ -446,9 +466,53 @@ def _rapport_rule_based(camp: dict, parts: list[dict], mview: dict) -> str:
     lignes.append(f"Maître : {mview.get('maitre', '—')} · "
                   f"Stratégie : {mview.get('strategie', '—')}")
     lignes.append("")
+
+    lignes.append("=== 1. REFORMULATION (mots-clés et sous-questions) ===")
+    lignes.append(f"Question claire : {camp['question_claire'] or '—'}")
+    try:
+        sous = json.loads(camp["sous_questions"] or "[]")
+    except Exception:  # noqa: BLE001
+        sous = []
+    for i, sq in enumerate(sous):
+        lignes.append(f"  sous-question {i + 1} : {sq}")
+    lignes.append("")
+
+    rdata = research.report_data(camp["id"])
+    lignes.append("=== 2. JOURNAL DE RECHERCHE (requêtes → moteurs → résultats) ===")
+    if rdata["searches"]:
+        for s in rdata["searches"]:
+            lignes.append(f"[{s['agent']}] requête « {s['query']} »"
+                          f" → {s['engine']} : {s['n_results']} résultat(s)")
+    else:
+        lignes.append("Aucune recherche enregistrée pour cette mission.")
+    lignes.append("")
+    lignes.append("=== 3. SOURCES TROUVÉES (où l'IA a cherché, ce qu'elle a trouvé) ===")
+    if rdata["sources"]:
+        seen: set[str] = set()
+        for src in rdata["sources"]:
+            cle = (src["url"] or src["title"]).lower()
+            if cle in seen:
+                continue
+            seen.add(cle)
+            lignes.append(f"[{src['kind']}] {src['title'][:140]}"
+                          + (f" — {src['url'][:160]}" if src["url"] else "")
+                          + (f" — {src['body'][:160]}" if src.get("body") else ""))
+    else:
+        lignes.append("Aucune source : voir le journal ci-dessus (moteurs écartés ?).")
+    lignes.append("")
+    lignes.append("=== 4. PROMPTS D'IMAGES (ce qui a été envoyé aux modèles d'image) ===")
+    if rdata["images"]:
+        for img in rdata["images"]:
+            artiste = f" · {img['artiste']}" if img.get("artiste") else ""
+            lignes.append(f"[{img['section']}{artiste}] {img['prompt'][:220]}")
+    else:
+        lignes.append("Aucune image générée.")
+    lignes.append("")
+    lignes.append("=== 5. SECTIONS ET NOTES DU COMITÉ ===")
     for p in parts:
         note = f"{p['score']}/10" if p["score"] is not None else "non noté"
-        lignes.append(f"n°{p['n']} — {p['title']} · {p['agent']} · {note} · {p['status']}")
+        lignes.append(f"n°{p['n']} — {p['title']} · {p['agent']} · {note} · {p['status']}"
+                      + (f" · {p['note'][:160]}" if p.get("note") else ""))
     if not parts:
         lignes.append("Aucune section produite : voir journal de la mission.")
     return "\n".join(lignes)

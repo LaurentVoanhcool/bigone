@@ -128,11 +128,16 @@ def apply(mission_id: int, answers: dict) -> str:
     for q in questions:
         qid = str(q.get("id"))
         if qid in answers:
-            clean[qid] = answers[qid]
+            value = answers[qid]
+            if isinstance(value, list) and not value:
+                value = q.get("default", "")
+            clean[qid] = value
         else:
             clean[qid] = q.get("default", "")
     for key, value in answers.items():
-        clean[str(key)] = value
+        key = str(key)
+        if key not in clean:
+            clean[key] = value
     _save(mission_id, questions, clean)
     lignes = []
     by_id = {str(q.get("id")): q for q in questions}
