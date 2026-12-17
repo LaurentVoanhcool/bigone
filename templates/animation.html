@@ -10,11 +10,11 @@
 </div>
 <div class="player-shell">
   <div id="stage">
-    <img id="scene-img" alt="scène">
+    <div id="stage-svg"></div>
     <div id="subtitle" class="subtitle"></div>
   </div>
   <div id="edit-zone" class="edit-zone hidden">
-    <label for="edit-texte">Texte de la scène {{ '?':'' }}<span id="edit-n"></span></label>
+    <label for="edit-texte">Texte de la scène <span id="edit-n"></span></label>
     <textarea id="edit-texte" rows="4"></textarea>
     <div class="qcm-actions">
       <button class="btn primary" onclick="saveScene()">Enregistrer (le SVG et la voix sont régénérés)</button>

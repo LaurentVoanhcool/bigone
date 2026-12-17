@@ -133,11 +133,14 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
     log_event(mission_id, agent["name"], f"Écrit : {part['title']}")
     camp = _camp(mission_id)
     question = camp["question_claire"] or camp["question"]
-    docs_rows = research.retrieve(mission_id, part["title"], limit=3,
+    docs_rows = research.retrieve(mission_id, part["title"], limit=5,
                                   question=question)
     docs = "\n".join(f"- [{d['kind']}] {d['title']} ({d['url']}\n  {d['body'][:1400]}"
                      for d in docs_rows) or \
         "(aucune documentation trouvée : écris un constat honnête, n'invente aucun fait)"
+    sources_txt = "\n".join(
+        f"- [{s['kind']}] {s['title']} — {s['url']}"
+        for s in research.sources_for(mission_id, limit=25)) or "(aucune trace)"
     content = await _llm_long(mission_id, agent["name"], [
         {"role": "system", "content": agents.get("EXPERT").format(
             name=agent["name"], domain=agent["domain"], angle=agent["angle"],
@@ -146,7 +149,7 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
             type_contenu=mview.get("type_contenu", "article de fond"),
             public=mview.get("public", "lecteur curieux"),
             strategie=mview.get("strategie", ""),
-            prefs=prefs, docs=docs,
+            prefs=prefs, docs=docs, sources=sources_txt,
             resume=resume.strip() or "(première section — tu ouvres l'ouvrage)",
             n=part["n"], title=part["title"],
             angle_section=part["angle"] or part["title"],
@@ -968,7 +971,7 @@ async def _rewrite_part(mission_id: int, part: dict, agent: dict,
     conn.commit()
     camp = _camp(mission_id)
     question = camp["question_claire"] or camp["question"]
-    docs_rows = research.retrieve(mission_id, part["title"], limit=3,
+    docs_rows = research.retrieve(mission_id, part["title"], limit=5,
                                   question=f"{question} {instruction}")
     docs = "\n".join(f"- [{d['kind']}] {d['title']} ({d['url']}\n  {d['body'][:1400]}"
                      for d in docs_rows) or \

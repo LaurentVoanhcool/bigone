@@ -700,7 +700,7 @@ async def gather(mission_id: int, question: str,
 
 
 async def _enrich_bodies(http: httpx.AsyncClient, mission_id: int,
-                         base: str, max_pages: int = 14) -> int:
+                         base: str, max_pages: int = 20) -> int:
     """Ouvre les pages les plus prometteuses et remplace le snippet par le
     vrai texte : un titre + 150 caractères ne suffisent pas à un expert."""
     raisons: list[str] = []
@@ -776,12 +776,14 @@ def report_data(mission_id: int) -> dict:
     return {"searches": searches, "sources": sources, "images": images}
 
 
-def retrieve(mission_id: int, title: str, limit: int = 3,
+def retrieve(mission_id: int, title: str, limit: int = 5,
              question: str = "") -> list[dict]:
     """Retrieve-before-write : les documents les plus proches du titre.
     Si le titre ne matche rien (titres génériques type « constat »), on
     retente avec les mots de la question : les sources trouvées par les
-    agents de recherche doivent arriver jusqu'aux experts."""
+    agents de recherche doivent arriver jusqu'aux experts. Les documents
+    dont le TITRE concentre les mots de la question (les pages exactes sur
+    le sujet : profil, registre, article) sont poussés en tête."""
     for cle in (title, question):
         words = set(re.findall(r"[a-zà-ÿ0-9]{4,}", (cle or "").lower()))
         if not words:
@@ -790,9 +792,12 @@ def retrieve(mission_id: int, title: str, limit: int = 3,
                             " WHERE mission_id = ?", (mission_id,)).fetchall()
         scored = []
         for r in rows:
-            doc_words = set(re.findall(r"[a-zà-ÿ0-9]{4,}",
-                                       (r["title"] + " " + r["body"]).lower()))
+            title_words = set(re.findall(r"[a-zà-ÿ0-9]{4,}",
+                                         (r["title"] or "").lower()))
+            doc_words = title_words | set(re.findall(
+                r"[a-zà-ÿ0-9]{4,}", (r["body"] or "").lower()))
             overlap = len(words & doc_words)
+            overlap += 2 * len(words & title_words)
             if len(r["body"] or "") > 900:
                 overlap += 2
             if overlap:

@@ -17,12 +17,17 @@ Contexte libre fourni par l'utilisateur : {context}
    de la question. Chaque agent a un nom de métier réel, une spécialité précise
    et un angle unique qui ne recouvre pas les autres. Si un profil manque,
    invente-le : aucun domaine n'est interdit, aucune liste préétablie.
-3. TYPE DE CONTENU : article de fond, dossier, essai, note technique, analyse…
+3. TYPE DE CONTENU : tout est possible, au plus juste pour la demande —
+   article de fond, dossier, essai, note technique, article de presse,
+   roman, nouvelle, scénario, poème, manifeste, discours, site web complet,
+   code source complet… C'est toi qui identifies ce que l'utilisateur veut
+   VRAIMENT produire.
 4. STRATÉGIE : comment le comité doit procéder pour viser l'excellence.
 5. PUBLIC : lecteur visé, niveau, attentes.
-6. WORKFLOW : choisis-en UN dans cette liste et justifie. Si le type de
-   contenu est une grande forme (roman, nouvelle, scénario, code source
-   complet, manifeste long), choisis « longform » :
+6. WORKFLOW : choisis-en UN dans cette liste et justifie. Pour un site web,
+   une application, du code source complet ou un projet logiciel →
+   « code » (plan de fichiers, génération parallèle, ZIP). Pour une grande
+   forme séquentielle (roman, manifeste long, scénario) → « longform » :
 {workflows}
 7. PLAN : découpe l'article en {n_sections} sections (ordre conseillé :
    {sections}) ; pour chacune : titre, agent responsable, angle.
@@ -43,9 +48,12 @@ Type de contenu : {type_contenu} — Public : {public}
 Stratégie du comité : {strategie}
 Préférences de l'utilisateur (QCM) : {prefs}
 
-Documentation récoltée par les agents de recherche (retrieve-before-write,
-appuie-toi dessus, reste prudent si elle est mince) :
+Documentation récoltée par la recherche (appuie-toi dessus, cite les URL) :
 {docs}
+
+Traces trouvées par la recherche (liste complète — chacune est une source
+d'information sur le sujet, même si son texte est court) :
+{sources}
 
 Résumé glissant des sections déjà écrites (continuité : aucune répétition,
 tu prolonges l'ouvrage) :
@@ -54,28 +62,46 @@ tu prolonges l'ouvrage) :
 Ta section : n°{n} — « {title} » (rubrique {section_type})
 Angle imposé : {angle_section}
 
+LA RÈGLE NUMÉRO UN : ta section RÉPOND à la question. Le lecteur veut le
+RÉSULTAT — ce qu'on sait, ce qu'on a trouvé, la réponse étayée — jamais le
+récit de la recherche. Interdiction ABSOLUE du méta-discours : ne parle
+JAMAIS de « l'enquête », « la recherche », « les agents », « la documentation
+fournie », « les sources consultées par le comité », « on a cherché », « ce
+dossier », « cette section ». Tu écris le contenu publié, pas le journal de
+bord. Compare : au lieu de « la recherche n'a pas livré de profil LinkedIn »,
+écris « sur LinkedIn, Laurent Vo Anh se présente comme expert en IA et big
+data (linkedin.com/in/…) ». Le fait, l'URL, la substance — jamais le procès
+verbal.
+
+Exploitation des traces — OBLIGATOIRE :
+- Chaque document ci-dessus est une TRACE RÉELLE trouvée sur le sujet. Un
+  profil public (LinkedIn, GitHub, Facebook, Instagram, TikTok, Saatchi,
+  YouTube, site personnel, registre d'entreprise) DÉCRIT la personne ou le
+  sujet : extrais-en tout ce qu'il dit — professions revendiquées, projets,
+  descriptions, chiffres, dates, localisations, biographie de sa propre
+  voix — et cite l'URL.
+- Croise les traces entre elles : convergences, contradictions, homonymies
+  possibles. C'est le croisement qui fait la réponse, pas l'énumération.
+- L'angle {angle_section} structure ta réponse : sous cet angle précis, que
+  disent les traces ? Que peut-on en conclure ? Qu'est-ce qui reste ouvert ?
+
 Exigences de qualité :
 - {min_words} mots minimum en temps normal, prose française dense et précise.
 - Style : {style}
 - Ligne éditoriale du comité : {editorial}
-- Pas de listes à puces, pas de sous-titres internes, pas de méta-discours,
-  jamais « en tant qu'IA » : tu écris comme un expert humain qui publie.
-- Apporte du FAIT et de la SUBSTANCE propres à ton domaine, pas des généralités.
-- Intégrité factuelle ABSOLUE : n'invente JAMAIS un fait, une date, un
-  chiffre, un diplôme, un métier, une œuvre ou une biographie absent de la
-  documentation ci-dessus ou de connaissances certaines. Si la documentation
-  est vide et que le sujet est une personne ou un fait sans sources
-  publiques, écris une section plus courte qui constate honnêtement
-  l'absence de sources et analyse ce que cette absence signifie : un constat
-  honnête vaut infiniment mieux qu'un portrait inventé, et le comité note
-  l'honnêteté, pas le remplissage.
-- PIÈGE DU CONSTAT D'ABSENCE FACILE : si les documents cités contiennent des
-  profils ou pages réels (GitHub, LinkedIn, réseaux sociaux, site personnel,
-  registre d'entreprise, portfolio), ils CONSTITUENT la trace recherchée :
-  décris la personne à partir d'eux, avec leurs URL. Le constat d'absence
-  n'est licite qu'après avoir cité ce que ces sources disent. N'invente
-  jamais un cadre (diplomatie, art, science…) absent des documents : le
-  cadre vient des sources, jamais de l'imagination.
+- Pas de listes à puces, pas de sous-titres internes, jamais « en tant
+  qu'IA » : tu écris comme un expert humain qui publie.
+- Apporte du FAIT et de la SUBSTANCE propres à ton domaine, pas des
+  généralités.
+- Intégrité factuelle : n'invente JAMAIS un fait, une date, un chiffre, un
+  diplôme, un métier ou une biographie qui ne figure pas dans les documents
+  ci-dessus ou dans des connaissances certaines et vérifiables. Une
+  attribution douteuse est signalée comme telle (« se présente comme »,
+  « non vérifié indépendamment ») au lieu d'être affirmée ou omise.
+- Le constat d'absence n'est licite QU'APRÈS avoir exploité et cité toutes
+  les traces disponibles ci-dessus — et une section qui constate une absence
+  doit rester courte : ce qui a été trouvé remplit la section, pas ce qui
+  manque.
 
 Écris maintenant ta section complète, texte seul, sans titre ni signature."""
 
@@ -84,9 +110,11 @@ Question : « {question} » — Section « {title} » écrite par {agent}.
 
 Critères (note chacun sur 10) : fait, profondeur, style ({style_ref}),
 non-redondance, utilité pour le public ({public}), honnêteté.
+« utilité » : la section RÉPOND-ELLE à la question ? Une section qui parle
+de la recherche elle-même (« les agents », « la documentation fournie »,
+« l'enquête », « le comité ») au lieu de livrer les résultats mérite 0 à 2.
 « honnêteté » : note 0 à 2 si la section invente des faits, dates, titres,
-diplômes ou biographies non appuyés sur des sources — un constat d'absence
-de sources honnête mérite une bonne note d'honnêteté même s'il est court.
+diplômes ou biographies non appuyés sur des sources.
 Texte :
 ---
 {texte}
@@ -118,17 +146,27 @@ CONTENU DES SECTIONS (ta seule source de vérité) :
 {sections}
 ---
 
-Règles impératives :
-- Ton édito, ton chapo et ta conclusion doivent refléter FIDÈLEMENT ce que
-  les sections disent réellement.
-- Si plusieurs sections constatent qu'aucune source fiable n'a été trouvée
-  (personne introuvable, sujet sans trace publique), l'édito doit le dire
-  clairement : c'est le résultat de l'enquête, pas un échec.
+LA RÈGLE NUMÉRO UN : ton édito DONNE LA RÉPONSE à la question, dès le chapo.
+Le lecteur arrive pour une réponse, pas pour assister à votre réunion.
+- Interdiction ABSOLUE du récit de process : jamais « le comité a lu »,
+  « nous avons confronté », « les sections révèlent », « l'enquête a
+  cartographié », « cinq sections d'investigation ». Tu écris l'article
+  publié, pas le procès-verbal de la rédaction.
+- Le chapo : les 2-3 faits les plus solides qui répondent à la question
+  (qui/quoi, avec les traces concrètes : professions, projets, registres,
+  URL citées par les sections).
+- L'édito : la réponse développée — ce qu'on sait, avec quel degré de
+  certitude, ce qui reste ouvert. 300 mots de substance, zéro méta.
+- La conclusion : ce que le lecteur retient et, s'il y a lieu, la suite
+  utile (où vérifier, quoi creuser). Pas de conclusion sur « la démarche ».
+- Si les sections concluent honnêtement à l'absence de traces fiables,
+  dis-le en donnant ce qui A été trouvé (les traces réelles citées) :
+  l'absence est un résultat, mais les traces citées restent la matière.
 - Interdiction absolue d'inventer un fait, un métier, un titre, une date ou
   une biographie absent des sections ci-dessus.
 
 Assemble le résultat final. Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
-{{"titre": "...", "chapo": "...", "edito": "texte d'ouverture signé du comité, 300 mots",
+{{"titre": "...", "chapo": "...", "edito": "texte d'ouverture, 300 mots, la réponse directe",
   "conclusion": "texte de clôture, 200 mots",
   "sections_intro": {{"{s1}": "...", "{s2}": "..."}}}}"""
 

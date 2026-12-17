@@ -318,7 +318,9 @@ textarea.edit-article { min-height: 500px; }
   position: relative; display: inline-block; background: #111;
   border-radius: 12px; overflow: hidden;
 }
-#stage img { display: block; width: 100%; height: auto; }
+#stage { display: block; width: 100%; background: #111; border-radius: 12px; overflow: hidden; }
+#stage svg, #stage img { display: block; width: 100%; height: auto; }
+#stage-svg { display: block; width: 100%; }
 .subtitle {
   position: absolute; left: 4%; right: 4%; bottom: 4%;
   background: rgba(15, 13, 10, .82); color: #f7f2e9;

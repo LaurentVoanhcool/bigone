@@ -15,11 +15,27 @@ function clearFallback() {
   if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
 }
 
-function showScene(i) {
+async function showScene(i) {
   if (!MANIFEST) return;
   idx = Math.max(0, Math.min(MANIFEST.scenes.length - 1, i));
   const sc = MANIFEST.scenes[idx];
-  document.getElementById("scene-img").src = `/media/${sc.svg}?v=${sc.n}-${Date.now() % 100000}`;
+  // IMPORTANT : le SVG est injecté EN INLINE (pas en <img>). Un SVG chargé
+  // via <img> passe en « mode sécurisé » : le navigateur y bloque les
+  // images externes (<image href="/media/...">), donc les scènes habillées
+  // par une image IA apparaissaient vides. En inline, l'image se charge.
+  const stageSvg = document.getElementById("stage-svg");
+  const v = `v=${sc.n}-${Date.now() % 100000}`;
+  try {
+    const r = await fetch(`/media/${sc.svg}?${v}`);
+    if (!r.ok) throw new Error("http " + r.status);
+    stageSvg.innerHTML = await r.text();
+  } catch (e) {
+    stageSvg.innerHTML = "";
+    const img = document.createElement("img");
+    img.src = `/media/${sc.svg}?${v}`;
+    img.alt = "scène";
+    stageSvg.appendChild(img);
+  }
   document.getElementById("subtitle").textContent = `${speakName(sc.speaker, sc)} — ${sc.texte}`;
   document.getElementById("scene-counter").textContent = `${idx + 1} / ${MANIFEST.scenes.length}`;
   document.getElementById("progress-bar").style.width =
