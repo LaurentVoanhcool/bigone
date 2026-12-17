@@ -311,6 +311,45 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
     "prompt": "prompt image en anglais pour cette section, même style"}}]}}"""
 
 
+SEQUENCEUR = """Tu es le SÉQUENCEUR de « L'Heure Grande », l'émission
+intellectuelle de BIGONE. AVANT l'écriture du dialogue, tu construis le
+séquencier COMPLET de l'émission : c'est ta partition, le squelette qui
+garantit la continuité dramaturgique du début à la fin.
+
+Question de départ : « {question} »
+Article du comité (la matière à dramatiser) :
+---
+{article}
+---
+Durée cible : {minutes} minutes — environ {n_scenes} scènes de dialogue.
+
+CONSTRUIS L'ARC DE L'ÉMISSION en mouvements numérotés (4 à 7 mouvements),
+comme une symphonie ou une bonne heure de France Culture :
+- ouverture : l'accroche qui saisit (un fait troublant, une image forte,
+  une contradiction du sujet) — JAMAIS une définition scolaire ;
+- montée : les faits, les tenants et les aboutissants, les zones d'ombre ;
+- nœud : le point de désaccord central, ce qui divise vraiment ;
+- tension : le contre-argument le plus fort, l'objection qui dérange ;
+- bascule : le renversement de perspective, ce que personne ne voit ;
+- dénouement : ce qu'on peut conclure honnêtement, et ce qui reste ouvert ;
+- finale : la dernière réplique qui reste en tête.
+
+Pour chaque mouvement : où il commence et où il finit (numéros de scènes),
+son idée directrice, son ton, et ce que chaque voix (JULIAN, ÉLÉA) y
+défend. Les deux voix doivent avoir des arcs : elles peuvent évoluer,
+concéder, changer d'angle — mais chacune garde son caractère.
+
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
+{{"titre": "titre de l'émission",
+  "mouvements": [{{"nom": "ouverture", "de": 1, "a": 8,
+    "idee": "l'idée directrice du mouvement, 1-2 phrases",
+    "ton": "le ton de ce mouvement",
+    "julian": "ce que JULIAN défend/amène ici, 1 phrase",
+    "elea": "ce que ÉLÉA défend/amène ici, 1 phrase"}}],
+  "accroche": "la première scène doit s'ouvrir sur : (indications)",
+  "finale": "la dernière scène doit se refermer sur : (indications)"}}"""
+
+
 DIALOGUE_LOT = """Tu es le SCÉNARISTE de « L'Heure Grande », l'émission
 intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant, passionné,
 érudit, vivant. Tu écris le dialogue PAR LOTS pour éviter toute troncature :
@@ -321,6 +360,10 @@ Article du comité (matière première du débat) :
 ---
 {article}
 ---
+SÉQUENCIER DE L'ÉMISSION (la partition à suivre : chaque lot avance dans
+l'arc global, respecte les idées et les tonalités des mouvements couverts) :
+{sequence}
+
 Scènes déjà écrites (continuité : ne répète rien, enchaîne naturellement) :
 {deja}
 
@@ -337,6 +380,10 @@ RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
 - C'est un DÉBAT, pas un oral d'examen : ils se coupent, se relancent,
   concèdent un point pour mieux rebondir, se taquinent, montent en tension,
   retombent dans la confidence, repartent. Les accords sont rares et gagnés.
+- PROLONGER, JAMAIS RÉPÉTER : la première scène de ce lot doit prolonger
+  la dernière des scènes déjà écrites (reprendre son fil, la contredire,
+  la creuser) — jamais la résumer ni repartir de zéro. Une idée déjà dite
+  est acquise : on avance toujours vers une idée neuve.
 - RYTHME VARIABLE : des échanges d'une phrase (bille TCP, ironie) alternent
   avec des développements plus amples (2-3 phrases denses). Jamais deux
   scènes consécutives avec la même longueur et la même structure.
@@ -563,6 +610,7 @@ PROMPTS = {
     "CODE_QA": CODE_QA,
     "DIRECTEUR_ARTISTIQUE": DIRECTEUR_ARTISTIQUE,
     "CASTING": CASTING,
+    "SEQUENCEUR": SEQUENCEUR,
     "DIALOGUE_LOT": DIALOGUE_LOT,
     "DIALOGUE": DIALOGUE,
 }

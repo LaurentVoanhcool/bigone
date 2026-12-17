@@ -17,6 +17,9 @@ def _workflows_text() -> str:
 
 def _fallback(question: str, context: str, pages: int = 5) -> dict:
     domain = question.strip().rstrip("?")[:80] or "sujet général"
+    angles = ["les faits établis", "les mécanismes en jeu",
+              "les enjeux de fond", "les acteurs et leurs intérêts",
+              "les voies de sortie"]
     return {
         "maitre": "Rédacteur en chef universel",
         "type_contenu": "article de fond",
@@ -25,20 +28,29 @@ def _fallback(question: str, context: str, pages: int = 5) -> dict:
         "workflow": config.DEFAULT_WORKFLOW,
         "workflow_raison": "plan de secours rule-based",
         "agents": [
-            {"name": f"Expert {i + 1}", "domain": domain,
+            {"name": f"Expert {i + 1} ({angles[i % len(angles)]})",
+             "domain": domain,
              "angle": f"lecture {['factuelle', 'historique', 'prospective'][i]}",
              "justification": "recrutement de secours"}
             for i in range(3)
         ],
         "plan": [
-            {"n": i + 1, "title": f"Section {i + 1} : {sec}",
-             "agent": f"Expert {(i % 3) + 1}", "section_type": sec,
+            {"n": i + 1, "agent": f"Expert {(i % 3) + 1}",
+             "section_type": sec,
+             "title": f"{sec} : ce que les sources disent de « {domain} »"
+             if sec == "constat" else
+             f"{sec} : {angles[i % len(angles)]} du sujet",
              "angle": f"traiter {sec} de « {domain} »"}
             for i, sec in enumerate(
                 [config.SECTION_ORDER[i % len(config.SECTION_ORDER)]
                  for i in range(pages)])
         ],
     }
+
+
+def _plan_valide(data) -> bool:
+    return isinstance(data, dict) and bool(data.get("agents")) \
+        and bool(data.get("plan"))
 
 
 async def plan(mission_id: int, llm) -> dict:
@@ -66,9 +78,24 @@ async def plan(mission_id: int, llm) -> dict:
             sections=", ".join(config.SECTION_ORDER))}],
         max_tokens=2400, temperature=0.6, strong=True)
     data = extract_json(raw)
-    if not isinstance(data, dict) or not data.get("agents") or not data.get("plan"):
+    if not _plan_valide(data):
+        raw = (raw or "")[:6000]
+        try:
+            repaired = await llm(mission_id, "IA MAÎTRE", [
+                {"role": "system",
+                 "content": "Tu répares une réponse devenue invalide. "
+                 "Voici une réponse qui devait être du JSON BRUT mais qui ne "
+                 "l'est pas (texte parasite, bloc de code, JSON tronqué ou "
+                 "cassé). Renvoie UNIQUEMENT le JSON corrigé, complet et "
+                 "valide, sans aucun texte autour : <<<" + raw + ">>>"}],
+                max_tokens=2400, temperature=0.2, strong=True)
+            data = extract_json(repaired)
+        except Exception:  # noqa: BLE001 — le fallback prend le relais
+            data = None
+    if not _plan_valide(data):
         log_event(mission_id, "IA MAÎTRE",
-                  "Réponse inexploitable : plan de secours rule-based", "warn")
+                  "Réponse inexploitable (même après réparation) : "
+                  "plan de secours rule-based", "warn")
         data = _fallback(question, camp["context"], pages)
     workflow = data.get("workflow") if data.get("workflow") in config.WORKFLOWS \
         else config.DEFAULT_WORKFLOW
@@ -99,7 +126,9 @@ async def plan(mission_id: int, llm) -> dict:
             conn.execute(
                 "INSERT INTO parts(mission_id, n, title, agent, section_type)"
                 " VALUES (?, ?, ?, 'Expert 1', ?)",
-                (mission_id, i + 1, f"Section {i + 1} : {sec}", sec))
+                (mission_id, i + 1,
+                 f"{sec} : ce que les sources disent de « "
+                 f"{question.strip().rstrip('?')[:80]} »", sec))
         n_parts = 3
     conn.execute(
         "UPDATE missions SET master_json = ?, workflow = ?, phase = 'production'"

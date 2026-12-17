@@ -34,8 +34,12 @@ def view() -> list[dict]:
 
 
 def _prompt_style(style: str, question: str, angle: str) -> str:
-    sujet = angle or question
-    return (f"{style}. Editorial illustration about: {sujet}. "
+    sujet = (question or "").strip() or (angle or "").strip()
+    return (f"{style}. Editorial magazine illustration that VISIBLY "
+            f"ILLUSTRATES THIS EXACT SUBJECT: « {sujet} ». The scene must be "
+            f"concrete and immediately recognizable as being about this "
+            f"subject — its stakes, its actors, its places — never an "
+            f"abstract or unrelated decoration. "
             f"{config.STYLE_INSTRUCTION}")
 
 
@@ -51,12 +55,11 @@ async def build_style_images(mission_id: int, question: str,
         " 'style_%'", (mission_id,)).fetchall()}
     angles = [a for a in (angles or []) if a and a.strip()]
     briefs = []
-    for i, key in enumerate(actifs):
+    for key in actifs:
         if f"style_{key}" in existing:
             continue
-        angle = angles[i % len(angles)] if angles else ""
         briefs.append((f"style_{key}",
-                       _prompt_style(config.STYLE_PRESETS[key], question, angle)))
+                       _prompt_style(config.STYLE_PRESETS[key], question, "")))
     if not briefs:
         return {}
     log_event(mission_id, "STYLE IMAGES",

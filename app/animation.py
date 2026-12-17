@@ -187,6 +187,27 @@ async def _dialogue(mission_id: int, llm) -> dict:
     scenes: list[dict] = []
     titre = ""
     echecs_consecutifs = 0
+    sequenceur = agents.get("SEQUENCEUR")
+    sequence = ""
+    if sequenceur:
+        try:
+            raw = await llm(mission_id, "SÉQUENCEUR", [
+                {"role": "system", "content": sequenceur.format(
+                    question=question, article=article[:7000],
+                    minutes=config.ANIM_MINUTES, n_scenes=n_scenes)}],
+                max_tokens=2000, temperature=0.7)
+            seq = extract_json(raw)
+            if isinstance(seq, dict):
+                sequence = json.dumps(seq, ensure_ascii=False)[:4000]
+                titre = str(seq.get("titre") or "").strip()[:160]
+                log_event(mission_id, "SÉQUENCEUR",
+                          f"Séquencier prêt : "
+                          f"{len(seq.get('mouvements') or [])} mouvement(s)",
+                          "ok")
+        except Exception as exc:  # noqa: BLE001 — le dialogue continue sans
+            log_event(mission_id, "SÉQUENCEUR",
+                      f"Séquencier indisponible ({str(exc)[:90]})"
+                      " → dialogue sans partition", "warn")
     for debut in range(1, n_scenes + 1, lot_size):
         fin = min(debut + lot_size - 1, n_scenes)
         deja = "\n".join(f"{s['n']}. {s['speaker']} : {s['texte'][:110]}"
@@ -197,6 +218,8 @@ async def _dialogue(mission_id: int, llm) -> dict:
                 {"role": "system", "content": preambule +
                  agents.get("DIALOGUE_LOT").format(
                     question=question, article=article[:7000],
+                    sequence=sequence or "(aucun séquencier disponible : "
+                    "avance dans un arc dramaturgique évident)",
                     minutes=config.ANIM_MINUTES, wpm=config.ANIM_WORDS_PER_MINUTE,
                     words=words, n_scenes=n_scenes, debut=debut, fin=fin,
                     lot=lot_size, deja=deja, speaker=speaker,
@@ -247,7 +270,8 @@ async def _dialogue(mission_id: int, llm) -> dict:
     return {"titre": titre or question[:120], "scenes": scenes}
 
 
-async def _ai_images(mission_id: int, scenes: list[dict]) -> dict[int, str]:
+async def _ai_images(mission_id: int, scenes: list[dict],
+                     fmt: str = "paysage") -> dict[int, str]:
     """Images IA liées au dialogue : de nombreuses scènes clés, en parallèle
     sur toutes les clés, style tournant parmi les presets d'artistes."""
     n = len(scenes)
@@ -257,13 +281,16 @@ async def _ai_images(mission_id: int, scenes: list[dict]) -> dict[int, str]:
     step = max(1, n // n_images)
     cibles = list(range(0, n, step))[:n_images]
     presets = [config.STYLE_PRESETS[k] for k in config.STYLE_PRESETS]
+    hint = ("vertical 9:16 portrait composition, subject centered and tall in "
+            "the frame" if fmt == "portrait" else
+            "horizontal 16:9 composition")
     briefs = []
     for j, i in enumerate(cibles):
         sc = scenes[i]
         desc = sc.get("image") or sc["texte"][:200]
         style = presets[j % len(presets)]
         briefs.append((f"scene{i}",
-                       f"{desc}. Composition: main subject in the UPPER HALF "
+                       f"{desc}. {hint}. Composition: main subject in the UPPER HALF "
                        f"of the frame, lower third kept calm and uncluttered "
                        f"(caption text will be overlaid there). {style}. "
                        f"{config.STYLE_INSTRUCTION}"))
@@ -387,63 +414,50 @@ def _motif_svg(motif: str, accent: str) -> str:
 
 
 def _scene_svg(scene: dict, total: int, question: str,
-               image_rel: str | None = None, names: dict | None = None) -> str:
+               image_rel: str | None = None, names: dict | None = None,
+               fmt: str = "paysage") -> str:
+    """Scène SANS texte du dialogue : l'image plein cadre + le bandeau
+    question + le badge intervenant + la barre de progression. Le texte du
+    dialogue s'affiche SOUS l'image, dans le lecteur HTML (il n'est plus
+    incrusté dans le SVG, où il apparaissait en double avec le sous-titre)."""
+    portrait = fmt == "portrait"
+    w, h = (720, 1280) if portrait else (1280, 720)
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
     noms = names or DEFAULT_NAMES
     name = noms.get(scene["speaker"], DEFAULT_NAMES[scene["speaker"]])
-    texte = scene["texte"]
-    font, width, lines = _text_metrics(texte)
-    lignes = _wrap(texte, width, lines)
-    line_h = int(font * 1.45)
-    pad = 44
-    panel_h = line_h * len(lignes) + pad * 2
-    panel_w = 1120
-    panel_y = max(220, 720 - panel_h - 56)
-    text_y = panel_y + pad + int(font * 0.78)
     emoji = EMOJIS.get(scene["motif"], "✨")
-    body = "".join(
-        f'<tspan x="640" dy="{line_h if i else 0}">{_esc(l)}</tspan>'
-        for i, l in enumerate(lignes))
     if image_rel:
-        fond = (f'<image href="/media/{_esc(image_rel)}" width="1280" height="720"'
+        fond = (f'<image href="/media/{_esc(image_rel)}" width="{w}" height="{h}"'
                 f' preserveAspectRatio="xMidYMid slice"/>')
-        voile = (f'<defs><linearGradient id="voile-bas" x1="0" y1="0" x2="0" y2="1">'
-                 f'<stop offset="0.35" stop-color="{c2}" stop-opacity="0"/>'
-                 f'<stop offset="1" stop-color="{c2}" stop-opacity="0.9"/>'
+        voile = (f'<defs><linearGradient id="voile-haut" x1="0" y1="0" x2="0" y2="1">'
+                 f'<stop offset="0" stop-color="{c2}" stop-opacity="0.85"/>'
+                 f'<stop offset="0.3" stop-color="{c2}" stop-opacity="0"/>'
                  f'</linearGradient></defs>'
-                 f'<rect x="0" y="0" width="1280" height="720" fill="url(#voile-bas)"/>')
+                 f'<rect x="0" y="0" width="{w}" height="{h}" fill="url(#voile-haut)"/>')
     else:
         fond = f'<g opacity="0.5">{_motif_svg(scene["motif"], accent)}</g>'
         voile = ""
     progress = 100.0 * (scene["n"] - 1) / max(1, total)
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+    bar_w = f"{progress * w / 100:.0f}"
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
 <stop offset="0" stop-color="{c2}"><animate attributeName="stop-color" values="{c2};{c1};{c2}" dur="12s" repeatCount="indefinite"/></stop>
 <stop offset="1" stop-color="{c1}"/></linearGradient></defs>
-<rect width="1280" height="720" fill="url(#bg)"/>
+<rect width="{w}" height="{h}" fill="url(#bg)"/>
 {fond}
 {voile}
-<rect x="0" y="0" width="1280" height="720" fill="{c2}" opacity="0.18"/>
-<text x="640" y="64" text-anchor="middle" fill="{accent}" font-family="Georgia,serif" font-size="24" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
-<text x="640" y="98" text-anchor="middle" fill="{ink}" opacity="0.85" font-family="Georgia,serif" font-size="20">{_esc(question[:88])}</text>
+<text x="{w // 2}" y="{int(h * 0.055)}" text-anchor="middle" fill="{accent}" font-family="Georgia,serif" font-size="22" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
+<text x="{w // 2}" y="{int(h * 0.085)}" text-anchor="middle" fill="{ink}" opacity="0.85" font-family="Georgia,serif" font-size="18">{_esc(question[:64] if portrait else question[:88])}</text>
 <g font-family="Georgia,serif">
-  <rect x="80" y="140" width="56" height="56" rx="28" fill="{accent}">
+  <rect x="36" y="{int(h * 0.115)}" width="56" height="56" rx="28" fill="{accent}">
     <animate attributeName="opacity" values="0;1" dur="0.6s" fill="freeze"/>
   </rect>
-  <text x="108" y="178" text-anchor="middle" font-size="26" fill="{c2}" font-weight="bold">{scene["speaker"]}</text>
-  <text x="152" y="178" font-size="24" fill="{ink}" opacity="0.9">{name}</text>
+  <text x="{64}" y="{int(h * 0.115) + 38}" text-anchor="middle" font-size="26" fill="{c2}" font-weight="bold">{scene["speaker"]}</text>
+  <text x="{108}" y="{int(h * 0.115) + 38}" font-size="24" fill="{ink}" opacity="0.9">{_esc(name)}</text>
 </g>
-<g>
-  <rect x="80" y="{panel_y}" width="{panel_w}" height="{panel_h}" rx="18"
-    fill="{c2}" opacity="0.88" stroke="{accent}" stroke-width="2"/>
-  <g font-family="Georgia,serif" fill="{ink}" font-size="{font}">
-    <animate attributeName="opacity" from="0" to="1" dur="0.7s" fill="freeze"/>
-    <text x="640" y="{text_y}" text-anchor="middle">{body}</text>
-  </g>
-</g>
-<rect x="0" y="702" width="1280" height="18" fill="{c2}"/>
-<rect x="0" y="702" width="{progress * 12.8:.0f}" height="18" fill="{accent}"/>
-<text x="1200" y="694" fill="{ink}" opacity="0.65" font-family="Georgia,serif" font-size="17" text-anchor="end">{scene["n"]} / {total}</text>
+<rect x="0" y="{h - 16}" width="{w}" height="16" fill="{c2}"/>
+<rect x="0" y="{h - 16}" width="{bar_w}" height="16" fill="{accent}"/>
+<text x="{w - 16}" y="{h - 24}" fill="{ink}" opacity="0.65" font-family="Georgia,serif" font-size="17" text-anchor="end">{scene["n"]} / {total}</text>
 </svg>"""
 
 
@@ -469,9 +483,15 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
     Les images de style (générées en avance pendant la production) habillent
     les scènes sans image dédiée."""
     camp = dict(db().execute("SELECT question, question_claire, article,"
-                             ' article_edited, "cast", emission_prompt FROM missions'
-                             " WHERE id = ?", (mission_id,)).fetchone())
+                             ' article_edited, "cast", emission_prompt, options'
+                             " FROM missions WHERE id = ?",
+                             (mission_id,)).fetchone())
     question = camp["question_claire"] or camp["question"]
+    try:
+        opts = json.loads(camp.get("options") or "{}")
+    except Exception:  # noqa: BLE001
+        opts = {}
+    fmt = "portrait" if opts.get("format") == "portrait" else "paysage"
     if camp["cast"] == "IA":
         article = camp["article_edited"] or camp["article"] or question
         cast = await _resolve_cast(mission_id, llm, question, article,
@@ -483,7 +503,7 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
     out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
     out_dir.mkdir(parents=True, exist_ok=True)
     _set_export(mission_id, {"state": "none"})
-    images = await _ai_images(mission_id, data["scenes"])
+    images = await _ai_images(mission_id, data["scenes"], fmt)
     style_pool = [p for p in (style_images or {}).values() if p]
     if style_pool:
         libres = [s["n"] for s in data["scenes"] if s["n"] not in images]
@@ -497,7 +517,7 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
     for s in data["scenes"]:
         svg_path = out_dir / f"scene_{s['n']:03d}.svg"
         svg_path.write_text(
-            _scene_svg(s, total, question, images.get(s["n"]), names),
+            _scene_svg(s, total, question, images.get(s["n"]), names, fmt),
             encoding="utf-8")
         manifest_scenes.append({
             "n": s["n"], "speaker": s["speaker"],
@@ -517,6 +537,7 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
                   "Aucune voix générée (hors ligne ?) : diaporama minuté sans audio",
                   "warn")
     manifest = {"titre": data["titre"], "question": question,
+                "format": fmt,
                 "duree_cible_minutes": config.ANIM_MINUTES,
                 "cast": names, "scenes": manifest_scenes}
     db().execute("UPDATE missions SET animation = ? WHERE id = ?",
@@ -544,7 +565,8 @@ async def regen_scene(mission_id: int, n: int, texte: str) -> dict | None:
     (out_dir / f"scene_{n:03d}.svg").write_text(
         _scene_svg(scene, len(manifest["scenes"]),
                    camp["question_claire"] or "", None,
-                   manifest.get("cast")), encoding="utf-8")
+                   manifest.get("cast"), manifest.get("format", "paysage")),
+        encoding="utf-8")
     audio = out_dir / f"scene_{n:03d}.mp3"
     if audio.exists():
         audio.unlink()
@@ -601,17 +623,21 @@ def _ffprobe_duration(ffprobe: str, path) -> float | None:
 
 
 def _png_scene(scene: dict, total: int, question: str, out_path,
-               name: str | None = None) -> None:
-    """Version PNG (statique) de la scène pour l'export vidéo, via Pillow."""
+               name: str | None = None, fmt: str = "paysage") -> None:
+    """Version PNG (statique) de la scène pour l'export vidéo, via Pillow.
+    Contrairement au SVG du lecteur, le texte du dialogue reste incrusté
+    dans le PNG : ffmpeg ne connaît pas le HTML."""
     from PIL import Image, ImageDraw, ImageFont
+    portrait = fmt == "portrait"
+    w, h = (720, 1280) if portrait else (1280, 720)
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
-    img = Image.new("RGB", (1280, 720), c2)
+    img = Image.new("RGB", (w, h), c2)
     d = ImageDraw.Draw(img)
-    for y in range(720):
-        t = y / 720
+    for y in range(h):
+        t = y / h
         col = tuple(int(int(c2[i:i + 2], 16) * (1 - t) + int(c1[i:i + 2], 16) * t)
                     for i in (1, 3, 5))
-        d.line([(0, y), (1280, y)], fill=col)
+        d.line([(0, y), (w, y)], fill=col)
     name = name or DEFAULT_NAMES[scene["speaker"]]
     texte = scene["texte"]
     size, width, lines = _text_metrics(texte)
@@ -625,21 +651,27 @@ def _png_scene(scene: dict, total: int, question: str, out_path,
     line_h = int(size * 1.45)
     pad = 44
     panel_h = line_h * len(lignes) + pad * 2
-    panel_y = max(220, 720 - panel_h - 56)
-    d.rounded_rectangle([80, panel_y, 1200, panel_y + panel_h],
-                        radius=18, fill=c2, outline=accent, width=2)
+    panel_w = int(w * 0.875)
+    panel_x = (w - panel_w) // 2
+    panel_y = max(int(h * 0.30), h - panel_h - int(h * 0.08))
+    d.rounded_rectangle([panel_x, panel_y, panel_x + panel_w,
+                         panel_y + panel_h], radius=18, fill=c2,
+                        outline=accent, width=2)
     y = panel_y + pad + int(size * 0.6)
     for l in lignes:
-        w = d.textlength(l, font=font)
-        d.text((max(110, (1280 - w) / 2), y), l, font=font, fill=ink)
+        tw = d.textlength(l, font=font)
+        d.text((max(panel_x + 30, (w - tw) / 2), y), l, font=font, fill=ink)
         y += line_h
-    d.ellipse([80, 140, 136, 196], fill=accent)
-    d.text((104, 152), scene["speaker"], font=small, fill=c2)
-    d.text((152, 152), name, font=small, fill=ink)
-    d.text((80, 44), f"BIGONE · ANIMATION", font=small, fill=accent)
-    d.text((80, 76), question[:88], font=small, fill=ink)
-    d.rectangle([0, 702, 1280, 720], fill=c2)
-    d.rectangle([0, 702, int(12.8 * 100 * (scene["n"] - 1) / max(1, total)), 720],
+    badge = int(h * 0.195)
+    d.ellipse([panel_x, badge, panel_x + 56, badge + 56], fill=accent)
+    d.text((panel_x + 24, badge + 12), scene["speaker"], font=small, fill=c2)
+    d.text((panel_x + 72, badge + 12), name, font=small, fill=ink)
+    d.text((panel_x, int(h * 0.061)), "BIGONE · ANIMATION", font=small,
+           fill=accent)
+    d.text((panel_x, int(h * 0.106)), question[:60 if portrait else 88],
+           font=small, fill=ink)
+    d.rectangle([0, h - 18, w, h], fill=c2)
+    d.rectangle([0, h - 18, int(w * (scene["n"] - 1) / max(1, total)), h],
                 fill=accent)
     img.save(out_path)
 
@@ -669,7 +701,7 @@ async def export_mp4(mission_id: int) -> dict:
         for i, sc in enumerate(manifest["scenes"]):
             png = seg_dir / f"scene_{sc['n']:03d}.png"
             _png_scene(sc, len(manifest["scenes"]), question, png,
-                       sc.get("name"))
+                       sc.get("name"), manifest.get("format", "paysage"))
             seg = seg_dir / f"seg_{sc['n']:03d}.mp4"
             cmd = [ffmpeg, "-y", "-loop", "1", "-i", str(png)]
             audio = out_dir / f"scene_{sc['n']:03d}.mp3"
