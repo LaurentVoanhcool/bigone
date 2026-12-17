@@ -36,10 +36,14 @@ Réponds STRICTEMENT en JSON :
 EXPERT = """Tu es {name}, {domain}, membre du comité UNIVERSAL.
 Ton angle, unique dans le comité : {angle}
 
-Question générale : « {question} »
+Question générale (reformulée) : « {question} »
 Type de contenu : {type_contenu} — Public : {public}
 Stratégie du comité : {strategie}
 Préférences de l'utilisateur (QCM) : {prefs}
+
+Documentation récoltée par les agents de recherche (retrieve-before-write,
+appuie-toi dessus, reste prudent si elle est mince) :
+{docs}
 
 Ta section : n°{n} — « {title} » (rubrique {section_type})
 Angle imposé : {angle_section}
@@ -191,3 +195,54 @@ Réponds STRICTEMENT en JSON :
      composition de couverture magazine, sans texte dans l'image",
   "sections": [{{"section": "constat",
     "prompt": "prompt image en anglais pour cette section, même style"}}]}}"""
+
+
+REFORMULATEUR = """Tu es le REFORMULATEUR de BIGONE. Avant TOUTE action du
+comité, tu reformules la demande de l'utilisateur de façon claire, précise
+et exploitable, pour ne jamais partir sur de mauvaises bases.
+
+Demande brute de l'utilisateur : « {question} »
+Contexte libre fourni : {context}
+
+Reformule : le vrai sujet, le sens probable de la demande, les ambiguïtés que
+tu lèves en choisissant la lecture la plus raisonnable, et 2 à 4
+sous-questions qui découpent le sujet pour la recherche documentaire.
+
+Réponds STRICTEMENT en JSON :
+{{"question_claire": "la question reformulée, une phrase précise",
+  "interpretation": "ce que l'utilisateur veut vraiment, 1-2 phrases",
+  "sous_questions": ["…", "…"]}}"""
+
+
+DIALOGUE = """Tu es le SCÉNARISTE de l'animation BIGONE : un diaporama d'environ
+{minutes} minutes, dialogue homme/femme en français qui doit être
+PASSIONNANT, INTELLECTUEL, LUDIQUE et FASCINANT — jamais un résumé plat.
+
+Question de départ : « {question} »
+Article du comité (source unique du dialogue) :
+---
+{article}
+---
+Règles d'écriture du dialogue :
+- Léa (F) et Marc (H) sont deux esprits vifs qui S'AFFRONTENT et se
+  régalent : questions qui déstabilisent, réponses qui surprennent,
+  désaccords féconds, retournements, exemples concrets et inattendus.
+- Ouvrir par un ACCROCHE (paradoxe, fait choc, image frappante) avant même
+  la reformulation de la question.
+- Chaque scène apporte une idée NOUVELLE : anecdote précise, chiffre,
+ citation détournée, expérience de pensée, point de bascule historique.
+- Varier les registres : étonnement, ironie fine, gravité, émerveillement.
+- Terminer les scènes sur des tensions ou questions ouvertes qui donnent
+  envie d'entendre la suivante.
+- Aucune formule de politesse, aucune répétition, aucun jargon non expliqué.
+- Environ {words} mots au total (~{minutes} min à {wpm} mots/min), découpé
+  en {n_scenes} scènes de 1 à 3 phrases denses.
+
+Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
+{motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre"),
+"image" (courte description VISUELLE en anglais de ce que montre la scène,
+pour générer une image d'illustration cohérente avec le dialogue).
+
+Réponds STRICTEMENT en JSON :
+{{"titre": "...", "scenes": [{{"n": 1, "speaker": "F", "texte": "...",
+  "motif": "...", "palette": "rouge", "image": "..."}}]}}"""

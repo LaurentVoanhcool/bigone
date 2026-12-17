@@ -5,13 +5,13 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
-DB_PATH = DATA_DIR / "universal.db"
+DB_PATH = DATA_DIR / "bigone.db"
 
-AGNES_BASE = os.environ.get("UNIVERSAL_AGNES_BASE", "https://apihub.agnes-ai.com/v1")
-TEXT_MODEL = os.environ.get("UNIVERSAL_TEXT_MODEL", "agnes-3.0-flash")
-TEXT_MODEL_FALLBACK = os.environ.get("UNIVERSAL_TEXT_MODEL_FALLBACK", "agnes-2.5-flash")
-IMAGE_MODEL = os.environ.get("UNIVERSAL_IMAGE_MODEL", "agnes-image-2.5-flash")
-MEDIA_DIR = Path(os.environ.get("UNIVERSAL_MEDIA", str(BASE_DIR / "media")))
+AGNES_BASE = os.environ.get("BIGONE_AGNES_BASE", "https://apihub.agnes-ai.com/v1")
+TEXT_MODEL = os.environ.get("BIGONE_TEXT_MODEL", "agnes-3.0-flash")
+TEXT_MODEL_FALLBACK = os.environ.get("BIGONE_TEXT_MODEL_FALLBACK", "agnes-2.5-flash")
+IMAGE_MODEL = os.environ.get("BIGONE_IMAGE_MODEL", "agnes-image-2.5-flash")
+MEDIA_DIR = Path(os.environ.get("BIGONE_MEDIA", str(BASE_DIR / "media")))
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 RPM_WINDOW_SECONDS = 60.0
@@ -25,9 +25,12 @@ CALL_ROUND_DELAY = 10.0
 LLM_RETRIES = 3
 RETRY_DELAY = 8.0
 
+PAGE_WORDS = 500
+MAX_PAGES = 30
 MIN_WORDS = 600
 MAX_AGENTS = 8
 REWRITE_THRESHOLD = 7.0
+REWRITE_MAX_ROUNDS = 2
 
 STYLE_LINE = (
     "profondeur d'essai à la George Steiner croisée avec la densité verbale de "
@@ -53,5 +56,23 @@ DEFAULT_WORKFLOW = "standard"
 
 QCM_COUNT = 8
 MAX_PARALLEL_AGENTS = 3
+
+RESEARCH_ANGLES = [
+    ("factuel", "faits vérifiés, définitions, état des lieux"),
+    ("histoire", "contexte historique, origines, précédents"),
+    ("chiffres", "données chiffrées, statistiques, rapports"),
+    ("contrepoids", "points de vue opposés, critiques, limites"),
+]
+RESEARCH_TIMEOUT = 15.0
+RESEARCH_MAX_PER_ENGINE = 4
+ENGINES = ["duckduckgo", "wikipedia", "arxiv", "crossref", "searx"]
+ENGINE_FAIL_RATE = 0.7
+ENGINE_MIN_TRIES = 3
+SOURCES_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BIGONE/1.0 "
+                      "(recherche locale; contact: local)")
+
+ANIM_AI_IMAGES = 5
+ANIM_WORDS_PER_MINUTE = 150
+ANIM_MINUTES = 10
 
 SECTION_ORDER = ["constat", "mécanisme", "enjeu", "acteurs", "solution", "horizon"]

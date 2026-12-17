@@ -15,9 +15,19 @@
   </div>
 </header>
 
+<div id="done-banner" class="qcm hidden">
+  <h2>🎉 Mission terminée — le comité a fini son travail !</h2>
+  <p>Trois résultats t'attendent. Que veux-tu faire ?</p>
+  <div class="qcm-actions">
+    <a class="btn primary" href="/mission/{{ camp.id }}/article">📖 Lire l'article</a>
+    <a class="btn primary" href="/mission/{{ camp.id }}/animation">🎬 Voir l'animation</a>
+    <a class="btn" href="/mission/{{ camp.id }}/rapport">📋 Le rapport</a>
+  </div>
+</div>
+
 <div id="loader" class="loader {% if camp.status == 'done' %}hidden{% endif %}">
   <div class="spinner"></div>
-  <div id="loader-text">L'IA maître analyse la question et prépare le dispositif…</div>
+  <div id="loader-text">Le REFORMULATEUR clarifie ta question…</div>
 </div>
 
 <section id="qcm-block" class="qcm hidden">
@@ -32,6 +42,7 @@
 <section id="master-block" class="hud-row hidden">
   <div class="block">
     <h3>IA maître &amp; dispositif</h3>
+    <div id="question-claire" class="question-claire hidden"></div>
     <div id="master-view"></div>
   </div>
   <div class="block">

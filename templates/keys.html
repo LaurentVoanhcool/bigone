@@ -16,6 +16,24 @@ dépasse son RPM, elle est mise en pause puis reprend automatiquement.</p>
     <div id="keys-live" class="rpm-list"><span class="meta">chargement…</span></div>
   </div>
 </section>
+<section class="hud-row">
+  <div class="block wide">
+    <h3>BDD des moteurs de recherche <small>libres, sans inscription — l'IA n'utilise que ceux qui marchent</small></h3>
+    <table class="keys-table">
+      <tr><th>Moteur</th><th>Succès</th><th>Échecs</th><th>Dernier OK</th><th>Dernier échec</th><th>État</th></tr>
+      {% for e in engines %}
+      <tr>
+        <td>{{ e.name }}</td><td>{{ e.ok }}</td><td>{{ e.fail }}</td>
+        <td>{{ e.last_ok or '—' }}</td><td>{{ e.last_fail or '—' }}</td>
+        <td>{% if e.name in actifs %}actif{% else %}<b class="warn">écarté (trop d'échecs)</b>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      {% if not engines %}
+      <tr><td colspan="6" class="meta">Aucun moteur testé pour l'instant : ils seront notés automatiquement à la première mission.</td></tr>
+      {% endif %}
+    </table>
+  </div>
+</section>
 <script>
 async function pollKeys() {
   try {

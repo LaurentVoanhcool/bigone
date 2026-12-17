@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS missions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     question TEXT NOT NULL,
     context TEXT NOT NULL DEFAULT '',
+    question_claire TEXT,
+    sous_questions TEXT,
     options TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'queued',
     phase TEXT NOT NULL DEFAULT 'analyse',
@@ -36,7 +38,10 @@ CREATE TABLE IF NOT EXISTS missions (
     workflow TEXT,
     article TEXT,
     article_html TEXT,
+    article_edited TEXT,
     rapport TEXT,
+    animation TEXT,
+    animation_export TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     finished_at TEXT
 );
@@ -72,6 +77,13 @@ CREATE TABLE IF NOT EXISTS events (
     msg TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'info'
 );
+CREATE TABLE IF NOT EXISTS qcm (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id INTEGER NOT NULL REFERENCES missions(id),
+    questions TEXT NOT NULL DEFAULT '[]',
+    answers TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS images (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     mission_id INTEGER NOT NULL REFERENCES missions(id),
@@ -81,14 +93,31 @@ CREATE TABLE IF NOT EXISTS images (
     artiste TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-CREATE TABLE IF NOT EXISTS qcm (
+CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     mission_id INTEGER NOT NULL REFERENCES missions(id),
-    questions TEXT NOT NULL DEFAULT '[]',
-    answers TEXT,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS engines (
+    name TEXT PRIMARY KEY,
+    ok INTEGER NOT NULL DEFAULT 0,
+    fail INTEGER NOT NULL DEFAULT 0,
+    last_ok TEXT,
+    last_fail TEXT
+);
 """
+
+MISSION_COLUMNS = {
+    "question_claire": "TEXT",
+    "sous_questions": "TEXT",
+    "article_edited": "TEXT",
+    "animation": "TEXT",
+    "animation_export": "TEXT",
+}
 
 
 def db() -> sqlite3.Connection:
@@ -101,8 +130,9 @@ def db() -> sqlite3.Connection:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.executescript(SCHEMA)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(missions)").fetchall()}
-        if "animation" not in cols:
-            conn.execute("ALTER TABLE missions ADD COLUMN animation TEXT")
+        for name, kind in MISSION_COLUMNS.items():
+            if name not in cols:
+                conn.execute(f"ALTER TABLE missions ADD COLUMN {name} {kind}")
         _local.conn = conn
     return conn
 

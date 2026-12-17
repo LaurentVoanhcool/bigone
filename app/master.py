@@ -15,7 +15,7 @@ def _workflows_text() -> str:
     return "\n".join(f"- {k} : {v}" for k, v in config.WORKFLOWS.items())
 
 
-def _fallback(question: str, context: str) -> dict:
+def _fallback(question: str, context: str, pages: int = 5) -> dict:
     domain = question.strip().rstrip("?")[:80] or "sujet général"
     return {
         "maitre": "Rédacteur en chef universel",
@@ -32,9 +32,11 @@ def _fallback(question: str, context: str) -> dict:
         ],
         "plan": [
             {"n": i + 1, "title": f"Section {i + 1} : {sec}",
-             "agent": f"Expert {i + 1}", "section_type": sec,
+             "agent": f"Expert {(i % 3) + 1}", "section_type": sec,
              "angle": f"traiter {sec} de « {domain} »"}
-            for i, sec in enumerate(config.SECTION_ORDER[:3])
+            for i, sec in enumerate(
+                [config.SECTION_ORDER[i % len(config.SECTION_ORDER)]
+                 for i in range(pages)])
         ],
     }
 
@@ -44,18 +46,30 @@ async def plan(mission_id: int, llm) -> dict:
     conn = db()
     camp = dict(conn.execute("SELECT * FROM missions WHERE id = ?",
                              (mission_id,)).fetchone())
+    question = camp["question_claire"] or camp["question"]
+    try:
+        options = json.loads(camp["options"] or "{}")
+    except Exception:  # noqa: BLE001
+        options = {}
+    pages = max(3, min(config.MAX_PAGES, int(options.get("pages") or 5)))
+    min_words = max(config.MIN_WORDS, int(options.get("min_words") or
+                                          config.PAGE_WORDS))
+    options["min_words"] = min_words
+    conn.execute("UPDATE missions SET options = ? WHERE id = ?",
+                 (json.dumps(options, ensure_ascii=False), mission_id))
+    conn.commit()
     raw = await llm(mission_id, "IA MAÎTRE", [
         {"role": "system", "content": agents.MAITRE.format(
-            question=camp["question"], context=camp["context"] or "(aucun)",
+            question=question, context=camp["context"] or "(aucun)",
             min_agents=3, max_agents=config.MAX_AGENTS,
-            workflows=_workflows_text(), n_sections=len(config.SECTION_ORDER),
+            workflows=_workflows_text(), n_sections=pages,
             sections=", ".join(config.SECTION_ORDER))}],
         max_tokens=2400, temperature=0.6)
     data = extract_json(raw)
     if not isinstance(data, dict) or not data.get("agents") or not data.get("plan"):
         log_event(mission_id, "IA MAÎTRE",
                   "Réponse inexploitable : plan de secours rule-based", "warn")
-        data = _fallback(camp["question"], camp["context"])
+        data = _fallback(question, camp["context"], pages)
     workflow = data.get("workflow") if data.get("workflow") in config.WORKFLOWS \
         else config.DEFAULT_WORKFLOW
     n_agents = 0
