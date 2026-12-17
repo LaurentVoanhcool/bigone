@@ -88,7 +88,7 @@ async def generate(mission_id: int, llm) -> list:
             (mission_id,)).fetchall()) or "(aucun)"
     try:
         raw = await llm(mission_id, "IA MAÎTRE", [
-            {"role": "system", "content": agents.QCM.format(
+            {"role": "system", "content": agents.get("QCM").format(
                 count=config.QCM_COUNT, question=camp["question"],
                 maitre=mview.get("maitre", "—"),
                 type_contenu=mview.get("type_contenu", "—"),

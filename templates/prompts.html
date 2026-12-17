@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}UNIVERSAL — Prompts système{% endblock %}
+{% block body %}
+<header class="page-head">
+  <h1>🎛️ Prompts système</h1>
+  <p class="meta">Le cerveau de chaque agent. Tu peux personnaliser n'importe quel
+  prompt : la modification est utilisée immédiatement par toutes les nouvelles
+  missions. « Remettre par défaut » restaure le prompt d'origine, individuellement
+  ou tous d'un coup.</p>
+  <form method="post" action="/prompts/reset_all"
+        onsubmit="return confirm('Remettre TOUS les prompts par défaut ?')">
+    <button class="btn danger">♻️ Tout remettre par défaut</button>
+  </form>
+</header>
+
+<div class="accordion" id="prompts-list">
+  {% for p in prompts %}
+  <div class="accordion-item prompt-item {% if p.modifie %}is-modified{% endif %}">
+    <h2 class="accordion-header">
+      <button class="accordion-button {% if not loop.first %}collapsed{% endif %}"
+              type="button" data-bs-toggle="collapse"
+              data-bs-target="#prompt-{{ loop.index }}">
+        <span class="prompt-name">{{ p.nom }}</span>
+        {% if p.modifie %}<span class="badge modified-badge">✏️ personnalisé</span>{% endif %}
+        <span class="badge default-badge">{{ p.texte | length }} caractères</span>
+      </button>
+    </h2>
+    <div id="prompt-{{ loop.index }}"
+         class="accordion-collapse collapse {% if loop.first %}show{% endif %}"
+         data-bs-parent="#prompts-list">
+      <div class="accordion-body">
+        <form method="post" action="/prompts/save">
+          <input type="hidden" name="nom" value="{{ p.nom }}">
+          <textarea name="texte" rows="14" class="prompt-editor">{{ p.texte }}</textarea>
+          <div class="prompt-actions">
+            <button class="btn primary">💾 Enregistrer ce prompt</button>
+          </div>
+        </form>
+        {% if p.modifie %}
+        <form method="post" action="/prompts/reset" class="inline-form">
+          <input type="hidden" name="nom" value="{{ p.nom }}">
+          <button class="btn">↩️ Remettre ce prompt par défaut</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

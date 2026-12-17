@@ -266,31 +266,49 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
     "prompt": "prompt image en anglais pour cette section, même style"}}]}}"""
 
 
-DIALOGUE_LOT = """Tu es le SCÉNARISTE de l'animation BIGONE : un diaporama
-d'environ {minutes} minutes, dialogue homme/femme en français qui doit être
-PASSIONNANT, INTELLECTUEL, LUDIQUE et FASCINANT — jamais un résumé plat.
-Tu écris le dialogue PAR LOTS pour éviter toute troncature : ce lot contient
-les scènes {debut} à {fin} sur {n_scenes} au total.
+DIALOGUE_LOT = """Tu es le SCÉNARISTE de « L'Heure Grande », l'émission
+intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant, passionné,
+érudit, vivant. Tu écris le dialogue PAR LOTS pour éviter toute troncature :
+ce lot contient les scènes {debut} à {fin} sur {n_scenes} au total.
 
 Question de départ : « {question} »
-Article du comité (source unique du dialogue) :
+Article du comité (matière première du débat) :
 ---
 {article}
 ---
 Scènes déjà écrites (continuité : ne répète rien, enchaîne naturellement) :
 {deja}
 
-Règles d'écriture du dialogue :
-- Léa (F) et Marc (H) sont deux esprits vifs qui S'AFFRONTENT et se
-  régalent : questions qui déstabilisent, réponses qui surprennent,
-  désaccords féconds, retournements, exemples concrets et inattendus.
-- Chaque scène apporte une idée NOUVELLE : anecdote précise, chiffre,
-  citation détournée, expérience de pensée, point de bascule historique.
-- Varier les registres : étonnement, ironie fine, gravité, émerveillement.
-- Terminer les scènes sur des tensions ou questions ouvertes.
-- Aucune formule de politesse, aucune répétition, aucun jargon non expliqué.
-- 1 à 3 phrases denses par scène ; l'alternance Léa/Marc continue : la
-  scène {debut} est parlée par {speaker}.
+LES DEUX VOIX :
+- JULIAN (H) : l'esprit libre de Julian Assange — insider, transparence
+  radicale, ironie mordante, méfiance envers le pouvoir et les narrations
+  officielles, provocations fécondes, goût des faits bruts et des systèmes.
+- ÉLÉA (F) : une essayiste qui pense comme George Steiner — érudition
+  vertigineuse, références aux grandes œuvres et aux grands penseurs,
+  exigence de hauteur, lyrisme mesuré, hospitalité envers l'idée adverse
+  avant de la mettre à l'épreuve, sens de la formule définitive.
+
+RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
+- C'est un DÉBAT, pas un oral d'examen : ils se coupent, se relancent,
+  concèdent un point pour mieux rebondir, se taquinent, montent en tension,
+  retombent dans la confidence, repartent. Les accords sont rares et gagnés.
+- RYTHME VARIABLE : des échanges d'une phrase (bille TCP, ironie) alternent
+  avec des développements plus amples (2-3 phrases denses). Jamais deux
+  scènes consécutives avec la même longueur et la même structure.
+- CITER LES GRANDS PENSEURS quand c'est juste et éclairant : Steiner,
+  Simone Weil, Arendt, Borges, Cioran, Camus, Pascal, Lévi-Strauss,
+  Orwell, Soljénitsyne… Paraphrase fidèle ou citation célèbre avérée
+  uniquement — n'invente JAMAIS une citation ni un chiffre absent de
+  l'article. Le mot d'un penseur doit servir l'argument, jamais décorer.
+- Chaque scène apporte une idée NOUVELLE : anecdote précise, fait de
+  l'article, référence, expérience de pensée, point de bascule historique.
+- Aucune formule de politesse, aucune reprise mécanique (« tu as raison »,
+  « justement », « c'est intéressant » plus d'une fois par lot), aucune
+  question rhétorique qui n'en est pas une, aucun jargon non expliqué.
+- Terminer les scènes sur des tensions, des désaccords ouverts ou des
+  questions qui donnent envie de la suite ; la scène {fin} peut ouvrir un
+  horizon pour le lot suivant.
+- L'alternance continue : la scène {debut} est parlée par {speaker}.
 
 Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
 {motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre"),
@@ -325,27 +343,36 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
   "sous_questions": ["…", "…"]}}"""
 
 
-DIALOGUE = """Tu es le SCÉNARISTE de l'animation BIGONE : un diaporama d'environ
-{minutes} minutes, dialogue homme/femme en français qui doit être
-PASSIONNANT, INTELLECTUEL, LUDIQUE et FASCINANT — jamais un résumé plat.
+DIALOGUE = """Tu es le SCÉNARISTE de « L'Heure Grande », l'émission
+intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant,
+passionné, érudit, vivant, jamais un résumé plat.
 
 Question de départ : « {question} »
-Article du comité (source unique du dialogue) :
+Article du comité (matière première du débat) :
 ---
 {article}
 ---
-Règles d'écriture du dialogue :
-- Léa (F) et Marc (H) sont deux esprits vifs qui S'AFFRONTENT et se
-  régalent : questions qui déstabilisent, réponses qui surprennent,
-  désaccords féconds, retournements, exemples concrets et inattendus.
-- Ouvrir par un ACCROCHE (paradoxe, fait choc, image frappante) avant même
-  la reformulation de la question.
-- Chaque scène apporte une idée NOUVELLE : anecdote précise, chiffre,
- citation détournée, expérience de pensée, point de bascule historique.
-- Varier les registres : étonnement, ironie fine, gravité, émerveillement.
-- Terminer les scènes sur des tensions ou questions ouvertes qui donnent
-  envie d'entendre la suivante.
-- Aucune formule de politesse, aucune répétition, aucun jargon non expliqué.
+LES DEUX VOIX :
+- JULIAN (H) : l'esprit libre de Julian Assange — insider, transparence
+  radicale, ironie mordante, méfiance envers les narrations officielles,
+  provocations fécondes, goût des faits bruts et des systèmes.
+- ÉLÉA (F) : une essayiste qui pense comme George Steiner — érudition,
+  références aux grandes œuvres, exigence de hauteur, sens de la formule.
+
+RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
+- C'est un DÉBAT : ils se coupent, se relancent, concèdent pour rebondir,
+  montent en tension, retombent, repartent. Les accords sont rares et gagnés.
+- RYTHME VARIABLE : billes d'une phrase et développements amples alternent ;
+  jamais deux scènes consécutives de même structure.
+- Citer les grands penseurs quand c'est juste (Steiner, Simone Weil,
+  Arendt, Borges, Cioran, Camus, Orwell…) : citations célèbres avérées ou
+  paraphrases fidèles uniquement — n'invente JAMAIS une citation ni un
+  chiffre absent de l'article.
+- Ouvrir par un ACCROCHE (paradoxe, fait choc, image frappante).
+- Chaque scène apporte une idée NOUVELLE : anecdote, fait de l'article,
+  référence, expérience de pensée, point de bascule historique.
+- Aucune formule de politesse, aucune reprise mécanique, aucun jargon
+  non expliqué.
 - Environ {words} mots au total (~{minutes} min à {wpm} mots/min), découpé
   en {n_scenes} scènes de 1 à 3 phrases denses.
 
@@ -357,3 +384,54 @@ pour générer une image d'illustration cohérente avec le dialogue).
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"titre": "...", "scenes": [{{"n": 1, "speaker": "F", "texte": "...",
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
+
+
+PROMPTS = {
+    "MAITRE": MAITRE,
+    "REFORMULATEUR": REFORMULATEUR,
+    "QCM": QCM,
+    "EXPERT": EXPERT,
+    "CRITIQUE": CRITIQUE,
+    "REWRITE": REWRITE,
+    "EDITEUR": EDITEUR,
+    "CONTRADICTOIRE": CONTRADICTOIRE,
+    "FACTCHECK": FACTCHECK,
+    "GRAPHISTE": GRAPHISTE,
+    "REECRITURE": REECRITURE,
+    "DIRECTEUR_ARTISTIQUE": DIRECTEUR_ARTISTIQUE,
+    "DIALOGUE_LOT": DIALOGUE_LOT,
+    "DIALOGUE": DIALOGUE,
+}
+
+_PREFIXE = "prompt:"
+
+
+def get(name: str) -> str:
+    """Prompt effectif : la surcharge admin (table settings) si elle existe,
+    sinon le prompt par défaut du code."""
+    try:
+        from .db import setting
+        surcharge = setting(_PREFIXE + name, "")
+        if surcharge.strip():
+            return surcharge
+    except Exception:  # noqa: BLE001 — base absente au premier import
+        pass
+    return PROMPTS[name]
+
+
+def est_modifie(name: str) -> bool:
+    try:
+        from .db import setting
+        return bool(setting(_PREFIXE + name, "").strip())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def sauver(name: str, texte: str) -> None:
+    from .db import set_setting
+    set_setting(_PREFIXE + name, texte.strip())
+
+
+def reinitialiser(name: str) -> None:
+    from .db import set_setting
+    set_setting(_PREFIXE + name, "")

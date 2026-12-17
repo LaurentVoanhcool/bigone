@@ -5,7 +5,7 @@ let audio = null;
 let fallbackTimer = null;
 let editMode = false;
 
-function speakName(sp) { return sp === "H" ? "Marc" : "Léa"; }
+function speakName(sp) { return sp === "H" ? "Julian" : "Éléa"; }
 
 function fallbackDelay(text) {
   return Math.max(4000, Math.min(20000, (text.length / 15) * 1000));

@@ -1,5 +1,5 @@
 """Animation BIGONE : la réponse de l'IA en diaporama d'environ 10 minutes.
-Dialogue Léa/Marc passionnant, scènes SVG animées et lisibles (texte toujours
+Débat Julian Assange × Éléa (esprit Steiner),, scènes SVG animées et lisibles (texte toujours
 cadré sur panneau plein, taille adaptative), images IA liées au dialogue,
 voix françaises locales (edge-tts), édition des textes à la demande et
 export MP4 (ffmpeg) uniquement si l'utilisateur le demande."""
@@ -112,7 +112,7 @@ async def _dialogue(mission_id: int, llm) -> dict:
         speaker = "F" if debut % 2 == 1 else "H"
         try:
             raw = await llm(mission_id, "SCÉNARISTE", [
-                {"role": "system", "content": agents.DIALOGUE_LOT.format(
+                {"role": "system", "content": agents.get("DIALOGUE_LOT").format(
                     question=question, article=article[:7000],
                     minutes=config.ANIM_MINUTES, wpm=config.ANIM_WORDS_PER_MINUTE,
                     words=words, n_scenes=n_scenes, debut=debut, fin=fin,
@@ -306,7 +306,7 @@ def _motif_svg(motif: str, accent: str) -> str:
 def _scene_svg(scene: dict, total: int, question: str,
                image_rel: str | None = None) -> str:
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
-    name = "Léa" if scene["speaker"] == "F" else "Marc"
+    name = "Éléa" if scene["speaker"] == "F" else "Julian"
     texte = scene["texte"]
     font, width, lines = _text_metrics(texte)
     lignes = _wrap(texte, width, lines)
@@ -408,7 +408,7 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
             _scene_svg(s, total, question, images.get(s["n"])), encoding="utf-8")
         manifest_scenes.append({
             "n": s["n"], "speaker": s["speaker"],
-            "name": "Léa" if s["speaker"] == "F" else "Marc",
+            "name": "Éléa" if s["speaker"] == "F" else "Julian",
             "texte": s["texte"], "motif": s["motif"], "palette": s["palette"],
             "svg": f"mission_{mission_id}/scene_{s['n']:03d}.svg",
             "audio": None,
@@ -517,7 +517,7 @@ def _png_scene(scene: dict, total: int, question: str, out_path) -> None:
         col = tuple(int(int(c2[i:i + 2], 16) * (1 - t) + int(c1[i:i + 2], 16) * t)
                     for i in (1, 3, 5))
         d.line([(0, y), (1280, y)], fill=col)
-    name = "Léa" if scene["speaker"] == "F" else "Marc"
+    name = "Éléa" if scene["speaker"] == "F" else "Julian"
     texte = scene["texte"]
     size, width, lines = _text_metrics(texte)
     lignes = _wrap(texte, width, lines)

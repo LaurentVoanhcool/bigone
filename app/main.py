@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import animation, config, engine, master, qcm, research, styles, timemag
+from . import agents, animation, config, engine, master, qcm, research, styles, timemag
 from .db import db, log_event
 from .dispatcher import dispatcher
 
@@ -289,6 +289,42 @@ async def animation_manifest(mission_id: int):
     if not manifest:
         return JSONResponse({"error": "not found"}, status_code=404)
     return manifest
+
+
+@app.get("/prompts", response_class=HTMLResponse)
+async def prompts_page(request: Request):
+    lignes = []
+    for nom in agents.PROMPTS:
+        lignes.append({"nom": nom,
+                       "texte": agents.get(nom),
+                       "modifie": agents.est_modifie(nom)})
+    return templates.TemplateResponse(request, "prompts.html",
+                                      {"prompts": lignes})
+
+
+@app.post("/prompts/save")
+async def prompts_save(request: Request):
+    form = await request.form()
+    nom = str(form.get("nom", ""))
+    if nom in agents.PROMPTS:
+        agents.sauver(nom, str(form.get("texte", "")))
+    return RedirectResponse("/prompts", status_code=303)
+
+
+@app.post("/prompts/reset")
+async def prompts_reset(request: Request):
+    form = await request.form()
+    nom = str(form.get("nom", ""))
+    if nom in agents.PROMPTS:
+        agents.reinitialiser(nom)
+    return RedirectResponse("/prompts", status_code=303)
+
+
+@app.post("/prompts/reset_all")
+async def prompts_reset_all():
+    for nom in agents.PROMPTS:
+        agents.reinitialiser(nom)
+    return RedirectResponse("/prompts", status_code=303)
 
 
 @app.get("/keys", response_class=HTMLResponse)

@@ -63,7 +63,7 @@ async def _reformulate(mission_id: int) -> dict:
     data: dict = {}
     try:
         raw = await _llm(mission_id, "REFORMULATEUR", [
-            {"role": "system", "content": agents.REFORMULATEUR.format(
+            {"role": "system", "content": agents.get("REFORMULATEUR").format(
                 question=camp["question"],
                 context=(camp["context"] or "(aucun)")[:3000])}],
             max_tokens=900, temperature=0.4)
@@ -100,7 +100,7 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
                      for d in docs_rows) or \
         "(aucune documentation trouvée : écris un constat honnête, n'invente aucun fait)"
     content = await _llm_long(mission_id, agent["name"], [
-        {"role": "system", "content": agents.EXPERT.format(
+        {"role": "system", "content": agents.get("EXPERT").format(
             name=agent["name"], domain=agent["domain"], angle=agent["angle"],
             question=question,
             context=camp["context"] or "(aucun)",
@@ -134,7 +134,7 @@ async def _contradictoire(mission_id: int, part: dict, agent: dict,
     log_event(mission_id, critique["name"],
               f"Conteste : {part['title']} (workflow débat)", "warn")
     raw = await _llm(mission_id, critique["name"], [
-        {"role": "system", "content": agents.CONTRADICTOIRE.format(
+        {"role": "system", "content": agents.get("CONTRADICTOIRE").format(
             question=_camp(mission_id)["question_claire"]
             or _camp(mission_id)["question"],
             critique=critique["name"], domaine=critique["domain"],
@@ -148,7 +148,7 @@ async def _contradictoire(mission_id: int, part: dict, agent: dict,
     if not consigne:
         consigne = "intégrer la contradiction ci-dessus"
     content = await _llm(mission_id, agent["name"], [
-        {"role": "system", "content": agents.REWRITE.format(
+        {"role": "system", "content": agents.get("REWRITE").format(
             name=agent["name"], domain=agent["domain"],
             title=part["title"], moyenne="—",
             consignes=f"{consigne} — contradiction : {raw[:400]}",
@@ -180,7 +180,7 @@ async def _factcheck(mission_id: int) -> None:
     if not claims:
         return
     raw = await _llm(mission_id, "FACT-CHECKER", [
-        {"role": "system", "content": agents.FACTCHECK.format(
+        {"role": "system", "content": agents.get("FACTCHECK").format(
             question=_camp(mission_id)["question_claire"]
             or _camp(mission_id)["question"],
             claims="\n".join(claims[:60]))}],
@@ -218,7 +218,7 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
     content = part["content"] or ""
     for round_i in range(config.REWRITE_MAX_ROUNDS + 1):
         raw = await _llm(mission_id, "COMITÉ DE LECTURE", [
-            {"role": "system", "content": agents.CRITIQUE.format(
+            {"role": "system", "content": agents.get("CRITIQUE").format(
                 question=question, title=part["title"],
                 agent=part["agent"], texte=content[:8000],
                 style_ref=config.STYLE_LINE,
@@ -262,7 +262,7 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
                   f"« {part['title']} » : {moyenne}/10 → réflexion et réécriture"
                   f" (tour {round_i + 1}/{config.REWRITE_MAX_ROUNDS})", "warn")
         content = await _llm(mission_id, part["agent"], [
-            {"role": "system", "content": agents.REWRITE.format(
+            {"role": "system", "content": agents.get("REWRITE").format(
                 name=agent["name"], domain=agent["domain"],
                 title=part["title"], moyenne=moyenne,
                 consignes=(f"{instruction} — " if instruction else "")
@@ -310,7 +310,7 @@ async def _assemble(mission_id: int, mview: dict) -> None:
     data: dict = {}
     try:
         raw = await _llm(mission_id, "ÉDITEUR", [
-            {"role": "system", "content": agents.EDITEUR.format(
+            {"role": "system", "content": agents.get("EDITEUR").format(
                 done=len(parts), question=question,
                 type_contenu=mview.get("type_contenu", ""),
                 public=mview.get("public", ""),
@@ -692,7 +692,7 @@ async def _charts(mission_id: int) -> int:
             " AND body != '' ORDER BY id LIMIT 40",
             (mission_id,)).fetchall()]) or "(aucune source chiffrée)"
     raw = await _llm(mission_id, "DATA-VISUALISEUR", [
-        {"role": "system", "content": agents.GRAPHISTE.format(
+        {"role": "system", "content": agents.get("GRAPHISTE").format(
             article=article[:9000], sources=sources[:6000])}],
         max_tokens=1600, temperature=0.3, strong=True)
     data = extract_json(raw)
@@ -753,7 +753,7 @@ async def _rewrite_part(mission_id: int, part: dict, agent: dict,
                      for d in docs_rows) or \
         "(aucune documentation complémentaire)"
     content = await _llm_long(mission_id, agent["name"], [
-        {"role": "system", "content": agents.REECRITURE.format(
+        {"role": "system", "content": agents.get("REECRITURE").format(
             name=agent["name"], domain=agent["domain"],
             instruction=instruction[:600],
             title=part["title"], section_type=part["section_type"],
