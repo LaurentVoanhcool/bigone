@@ -1,17 +1,19 @@
-"""Moteur UNIVERSAL : question → IA maître → [QCM interactif] → production
-en bulk (parallèle sur le pool de clés) → effets du workflow choisi (débat
-contradictoire, fact-check, double relecture) → comité de lecture →
-assemblage article + rapport. Le rapport ne peut jamais rester vide."""
+"""Moteur BIGONE : demande → reformulation claire → IA maître → [QCM
+interactif] → recherche multi-moteurs (agents par angle) → production en bulk
+parallèle → effets du workflow → comité de lecture avec boucles de réécriture
+→ assemblage → animation → SUPER TIME MAGAZINE. Une section refaite à la
+demande ne relance que ce qui est nécessaire."""
 from __future__ import annotations
 
 import asyncio
 import json
 
-from . import agents, animation, config, master, qcm, timemag, typo
+from . import agents, animation, config, master, qcm, research, timemag, typo
 from .db import db, log_event
 from .dispatcher import dispatcher, extract_json
 
 RUNNING: dict[int, asyncio.Task] = {}
+REDO: set[int] = set()
 
 
 def _set(mission_id: int, **fields) -> None:
@@ -26,10 +28,50 @@ def _camp(mission_id: int) -> dict:
                              (mission_id,)).fetchone())
 
 
+def _options(mission_id: int) -> dict:
+    try:
+        return json.loads(_camp(mission_id)["options"] or "{}")
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 async def _llm(mission_id: int, who: str, messages: list[dict], **kw) -> str:
     text, _ = await dispatcher.call(messages, **kw)
     log_event(mission_id, who, "réponse reçue")
     return text
+
+
+async def _reformulate(mission_id: int) -> dict:
+    """Item 5 : on reformule clairement la demande AVANT toute action."""
+    camp = _camp(mission_id)
+    if camp["question_claire"]:
+        try:
+            return json.loads(camp["sous_questions"] or "[]")
+        except Exception:  # noqa: BLE001
+            return []
+    data: dict = {}
+    try:
+        raw = await _llm(mission_id, "REFORMULATEUR", [
+            {"role": "system", "content": agents.REFORMULATEUR.format(
+                question=camp["question"],
+                context=(camp["context"] or "(aucun)")[:3000])}],
+            max_tokens=900, temperature=0.4)
+        parsed = extract_json(raw)
+        if isinstance(parsed, dict) and parsed.get("question_claire"):
+            data = parsed
+    except Exception as exc:  # noqa: BLE001
+        log_event(mission_id, "REFORMULATEUR",
+                  f"Repli : question conservée telle quelle ({str(exc)[:100]})",
+                  "warn")
+    question_claire = str(data.get("question_claire") or camp["question"])[:500]
+    sous = [str(q)[:200] for q in (data.get("sous_questions") or [])
+            if isinstance(q, str) and q.strip()][:4]
+    _set(mission_id, question_claire=question_claire,
+         sous_questions=json.dumps(sous, ensure_ascii=False))
+    log_event(mission_id, "REFORMULATEUR",
+              f"Question reformulée : « {question_claire[:160]} »"
+              + (f" — {len(sous)} sous-question(s)" if sous else ""), "ok")
+    return sous
 
 
 async def _produce_one(mission_id: int, part: dict, agent: dict,
@@ -39,17 +81,24 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
                  (part["id"],))
     conn.commit()
     log_event(mission_id, agent["name"], f"Écrit : {part['title']}")
+    camp = _camp(mission_id)
+    docs_rows = research.retrieve(mission_id, part["title"], limit=3)
+    docs = "\n".join(f"- [{d['kind']}] {d['title']} : {d['body'][:220]}"
+                     for d in docs_rows) or \
+        "(pas de documentation spécifique : reste prudent sur les faits)"
     content = await _llm(mission_id, agent["name"], [
         {"role": "system", "content": agents.EXPERT.format(
             name=agent["name"], domain=agent["domain"], angle=agent["angle"],
-            question=_camp(mission_id)["question"],
-            context=_camp(mission_id)["context"] or "(aucun)",
+            question=camp["question_claire"] or camp["question"],
+            context=camp["context"] or "(aucun)",
             type_contenu=mview.get("type_contenu", "article de fond"),
             public=mview.get("public", "lecteur curieux"),
             strategie=mview.get("strategie", ""),
-            prefs=prefs,
-            n=part["n"], title=part["title"], angle_section=part["angle"] or part["title"],
-            section_type=part["section_type"], min_words=config.MIN_WORDS,
+            prefs=prefs, docs=docs,
+            n=part["n"], title=part["title"],
+            angle_section=part["angle"] or part["title"],
+            section_type=part["section_type"],
+            min_words=int(_options(mission_id).get("min_words", config.MIN_WORDS)),
             style=config.STYLE_LINE, editorial=config.EDITORIAL_LINE)}],
         max_tokens=2600, temperature=0.8)
     content = typo.fix(content)
@@ -64,7 +113,8 @@ async def _contradictoire(mission_id: int, part: dict, agent: dict,
               f"Conteste : {part['title']} (workflow débat)", "warn")
     raw = await _llm(mission_id, critique["name"], [
         {"role": "system", "content": agents.CONTRADICTOIRE.format(
-            question=_camp(mission_id)["question"],
+            question=_camp(mission_id)["question_claire"]
+            or _camp(mission_id)["question"],
             critique=critique["name"], domaine=critique["domain"],
             title=part["title"], auteur=agent["name"],
             section_type=part["section_type"], texte=(part["content"] or "")[:7000])}],
@@ -106,7 +156,8 @@ async def _factcheck(mission_id: int) -> None:
         return
     raw = await _llm(mission_id, "FACT-CHECKER", [
         {"role": "system", "content": agents.FACTCHECK.format(
-            question=_camp(mission_id)["question"],
+            question=_camp(mission_id)["question_claire"]
+            or _camp(mission_id)["question"],
             claims="\n".join(claims[:40]))}],
         max_tokens=1400, temperature=0.3)
     data = extract_json(raw)
@@ -130,50 +181,66 @@ async def _factcheck(mission_id: int) -> None:
 
 async def _review_one(mission_id: int, part: dict, mview: dict,
                       prefs: str) -> None:
+    """Comité de lecture avec boucle de réflexion : tant que la note est
+    faible, l'agent reprend son texte en pensant différemment (max
+    config.REWRITE_MAX_ROUNDS tours)."""
     camp = _camp(mission_id)
-    raw = await _llm(mission_id, "COMITÉ DE LECTURE", [
-        {"role": "system", "content": agents.CRITIQUE.format(
-            question=camp["question"], title=part["title"],
-            agent=part["agent"], texte=(part["content"] or "")[:8000],
-            style_ref=config.STYLE_LINE,
-            public=mview.get("public", "lecteur curieux"))}],
-        max_tokens=900, temperature=0.4)
-    data = extract_json(raw)
-    scores = data.get("scores", {}) if isinstance(data, dict) else {}
-    try:
-        moyenne = float(data.get("moyenne") or sum(
-            v for v in scores.values() if isinstance(v, (int, float)))
-            / max(1, len(scores)))
-    except (TypeError, ValueError, ZeroDivisionError):
-        moyenne = 7.0
+    question = camp["question_claire"] or camp["question"]
     conn = db()
-    if moyenne < config.REWRITE_THRESHOLD:
+    content = part["content"] or ""
+    for round_i in range(config.REWRITE_MAX_ROUNDS + 1):
+        raw = await _llm(mission_id, "COMITÉ DE LECTURE", [
+            {"role": "system", "content": agents.CRITIQUE.format(
+                question=question, title=part["title"],
+                agent=part["agent"], texte=content[:8000],
+                style_ref=config.STYLE_LINE,
+                public=mview.get("public", "lecteur curieux"))}],
+            max_tokens=900, temperature=0.4)
+        data = extract_json(raw)
+        scores = data.get("scores", {}) if isinstance(data, dict) else {}
+        try:
+            moyenne = float(data.get("moyenne") or sum(
+                v for v in scores.values() if isinstance(v, (int, float)))
+                / max(1, len(scores)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            moyenne = 7.0
+        if moyenne >= config.REWRITE_THRESHOLD or \
+                round_i == config.REWRITE_MAX_ROUNDS:
+            conn.execute(
+                "UPDATE parts SET score = ?, status = 'validated', note = ?"
+                " WHERE id = ?",
+                (moyenne, str(data.get("raisons", ""))[:300]
+                 if isinstance(data, dict) else "", part["id"]))
+            conn.commit()
+            log_event(mission_id, "COMITÉ DE LECTURE",
+                      f"« {part['title']} » : {moyenne}/10 validé", "ok")
+            return
         consignes = str(data.get("consignes") or data.get("raisons") or "")
         agent = dict(conn.execute(
             "SELECT * FROM agents WHERE mission_id = ? AND name = ?",
             (mission_id, part["agent"])).fetchone() or
             {"name": part["agent"], "domain": "expert"})
+        instruction = part["note"].split(" | instruction : ")[-1] \
+            if " | instruction : " in part["note"] else ""
         log_event(mission_id, "COMITÉ DE LECTURE",
-                  f"« {part['title']} » : {moyenne}/10 → réécriture", "warn")
+                  f"« {part['title']} » : {moyenne}/10 → réflexion et réécriture"
+                  f" (tour {round_i + 1}/{config.REWRITE_MAX_ROUNDS})", "warn")
         content = await _llm(mission_id, part["agent"], [
             {"role": "system", "content": agents.REWRITE.format(
                 name=agent["name"], domain=agent["domain"],
-                title=part["title"], moyenne=moyenne, consignes=consignes,
-                texte=part["content"] or "", min_words=config.MIN_WORDS,
+                title=part["title"], moyenne=moyenne,
+                consignes=(f"{instruction} — " if instruction else "")
+                + f"{consignes} — change d'approche, pense différemment, "
+                "cherche l'angle qui rend le texte réellement bon",
+                texte=content, min_words=config.MIN_WORDS,
                 style=config.STYLE_LINE)}],
-            max_tokens=2600, temperature=0.8)
-        conn.execute(
-            "UPDATE parts SET content = ?, score = ?, status = 'rewritten',"
-            " note = ? WHERE id = ?",
-            (typo.fix(content), moyenne, consignes[:300], part["id"]))
-    else:
-        conn.execute(
-            "UPDATE parts SET score = ?, status = 'validated', note = ?"
-            " WHERE id = ?",
-            (moyenne, str(data.get("raisons", ""))[:300] if isinstance(data, dict) else "",
-             part["id"]))
-        log_event(mission_id, "COMITÉ DE LECTURE",
-                  f"« {part['title']} » : {moyenne}/10 validé", "ok")
+            max_tokens=2600, temperature=0.85)
+        content = typo.fix(content)
+        conn.execute("UPDATE parts SET content = ?, status = 'rewritten'"
+                     " WHERE id = ?", (content, part["id"]))
+        conn.commit()
+    conn.execute("UPDATE parts SET score = 5.0, status = 'flagged_review'"
+                 " WHERE id = ?", (part["id"],))
     conn.commit()
 
 
@@ -183,6 +250,7 @@ async def _assemble(mission_id: int, mview: dict) -> None:
         "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
         " ORDER BY n", (mission_id,)).fetchall()]
     camp = _camp(mission_id)
+    question = camp["question_claire"] or camp["question"]
     section_types = []
     for p in parts:
         if p["section_type"] not in section_types:
@@ -192,7 +260,7 @@ async def _assemble(mission_id: int, mview: dict) -> None:
     try:
         raw = await _llm(mission_id, "ÉDITEUR", [
             {"role": "system", "content": agents.EDITEUR.format(
-                done=len(parts), question=camp["question"],
+                done=len(parts), question=question,
                 type_contenu=mview.get("type_contenu", ""),
                 public=mview.get("public", ""),
                 workflow=workflow,
@@ -209,15 +277,15 @@ async def _assemble(mission_id: int, mview: dict) -> None:
         log_event(mission_id, "ÉDITEUR",
                   "Repli rule-based : édito assemblé depuis les sections", "warn")
         data = {
-            "titre": camp["question"][:200],
+            "titre": question[:200],
             "chapo": f"{len(parts)} sections produites par le comité multi-agents.",
             "edito": "Ce dossier a été produit par un comité d'experts recrutés "
-                     f"spécifiquement pour la question « {camp['question']} ».",
+                     f"spécifiquement pour la question « {question} ».",
             "conclusion": "",
             "sections_intro": {s: "" for s in section_types},
         }
 
-    article_html_parts = [f"<h1>{data.get('titre', camp['question'])}</h1>",
+    article_html_parts = [f"<h1>{data.get('titre', question)}</h1>",
                           f"<p class=chapo>{data.get('chapo', '')}</p>",
                           f"<div class=edito>{data.get('edito', '')}</div>"]
     for s in section_types:
@@ -237,7 +305,7 @@ async def _assemble(mission_id: int, mview: dict) -> None:
         article_html_parts.append(f"<h2>Conclusion</h2><p>{data['conclusion']}</p>")
     article_html = "\n".join(article_html_parts)
     article_md = "\n\n".join(
-        [f"# {data.get('titre', camp['question'])}", data.get("chapo", ""),
+        [f"# {data.get('titre', question)}", data.get("chapo", ""),
          data.get("edito", "")]
         + [p["content"] or "" for p in parts]
         + ([f"## Conclusion", data["conclusion"]] if data.get("conclusion") else []))
@@ -255,12 +323,15 @@ async def _assemble(mission_id: int, mview: dict) -> None:
 
 async def _run_impl(mission_id: int) -> None:
     _set(mission_id, status="running")
+    redo = mission_id in REDO
+    camp = _camp(mission_id)
+    await _reformulate(mission_id)
     mview = master.view(mission_id)
     if not mview:
         mview = await master.plan(mission_id, _llm)
         await qcm.generate(mission_id, _llm)
         _set(mission_id, status="qcm", phase="qcm interactif")
-        log_event(mission_id, "UNIVERSAL",
+        log_event(mission_id, "BIGONE",
                   "En attente du QCM interactif (ou « tout remplir par défaut »)")
         return
     if not qcm.answers_of(mission_id) and qcm.questions_for(mission_id):
@@ -269,6 +340,21 @@ async def _run_impl(mission_id: int) -> None:
     prefs = qcm.prefs_view(mission_id)
     workflow = _camp(mission_id)["workflow"] or config.DEFAULT_WORKFLOW
     conn = db()
+    if not redo:
+        n_sources = conn.execute(
+            "SELECT COUNT(*) FROM sources WHERE mission_id = ?",
+            (mission_id,)).fetchone()[0]
+        if n_sources == 0:
+            _set(mission_id, phase="recherche multi-moteurs")
+            sous = []
+            try:
+                sous = json.loads(_camp(mission_id)["sous_questions"] or "[]")
+            except Exception:  # noqa: BLE001
+                pass
+            n = await research.gather(                mission_id, _camp(mission_id)["question_claire"]
+                or _camp(mission_id)["question"], sous)
+            log_event(mission_id, "RECHERCHE",
+                      f"{n} documents injectés dans les prompts des experts")
     parts = [dict(r) for r in conn.execute(
         "SELECT * FROM parts WHERE mission_id = ? AND content IS NULL"
         " ORDER BY n", (mission_id,)).fetchall()]
@@ -287,31 +373,33 @@ async def _run_impl(mission_id: int) -> None:
             await _produce_one(mission_id, part, agent, mview, prefs)
 
     _set(mission_id, phase=f"production ({workflow})")
-    await asyncio.gather(*(produce(p) for p in parts))
+    if parts:
+        await asyncio.gather(*(produce(p) for p in parts))
 
-    written = [dict(r) for r in conn.execute(
-        "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
-        " ORDER BY n", (mission_id,)).fetchall()]
-    if workflow in ("investigation", "audit"):
-        _set(mission_id, phase="fact-check")
-        await _factcheck(mission_id)
-    if workflow == "debat":
-        _set(mission_id, phase="débat contradictoire")
-        names = list(agents_rows)
-        for i, part in enumerate(written):
-            agent = agents_rows.get(part["agent"]) or {
-                "name": part["agent"] or "Expert", "domain": "expert",
-                "angle": ""}
-            critique = agents_rows[names[(i + 1) % len(names)]]
-            if critique["name"] == agent["name"]:
-                continue
-            await _contradictoire(mission_id, part, agent, critique, mview, prefs)
-    if workflow == "comite":
-        _set(mission_id, phase="double relecture")
-        for part in written:
-            part = dict(conn.execute(
-                "SELECT * FROM parts WHERE id = ?", (part["id"],)).fetchone())
-            await _review_one(mission_id, part, mview, prefs)
+    if not redo:
+        written = [dict(r) for r in conn.execute(
+            "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
+            " ORDER BY n", (mission_id,)).fetchall()]
+        if workflow in ("investigation", "audit"):
+            _set(mission_id, phase="fact-check")
+            await _factcheck(mission_id)
+        if workflow == "debat":
+            _set(mission_id, phase="débat contradictoire")
+            names = list(agents_rows)
+            for i, part in enumerate(written):
+                agent = agents_rows.get(part["agent"]) or {
+                    "name": part["agent"] or "Expert", "domain": "expert",
+                    "angle": ""}
+                critique = agents_rows[names[(i + 1) % len(names)]]
+                if critique["name"] == agent["name"]:
+                    continue
+                await _contradictoire(mission_id, part, agent, critique, mview, prefs)
+        if workflow == "comite":
+            _set(mission_id, phase="double relecture")
+            for part in written:
+                part = dict(conn.execute(
+                    "SELECT * FROM parts WHERE id = ?", (part["id"],)).fetchone())
+                await _review_one(mission_id, part, mview, prefs)
     _set(mission_id, phase="comité de lecture")
     reviewed = [dict(r) for r in conn.execute(
         "SELECT * FROM parts WHERE mission_id = ? AND score IS NULL"
@@ -325,7 +413,11 @@ async def _run_impl(mission_id: int) -> None:
     await asyncio.gather(*(review(p) for p in reviewed))
     _set(mission_id, phase="assemblage")
     await _assemble(mission_id, mview)
-    options = json.loads(_camp(mission_id)["options"] or "{}")
+    if redo:
+        REDO.discard(mission_id)
+        _set(mission_id, phase="terminée")
+        return
+    options = _options(mission_id)
     if options.get("animation", True):
         _set(mission_id, phase="animation")
         await animation.build(mission_id, _llm)
@@ -340,7 +432,8 @@ async def _run_impl(mission_id: int) -> None:
 
 
 def _rapport_rule_based(camp: dict, parts: list[dict], mview: dict) -> str:
-    lignes = [f"Rapport du comité — mission n°{camp['id']} : {camp['question']}", ""]
+    lignes = [f"Rapport du comité — mission n°{camp['id']} : "
+              f"{camp['question_claire'] or camp['question']}", ""]
     lignes.append(f"Type de contenu : {mview.get('type_contenu', '—')} · "
                   f"Public : {mview.get('public', '—')} · "
                   f"Workflow : {camp['workflow'] or '—'}")
@@ -371,6 +464,30 @@ def start(mission_id: int) -> bool:
         return False
     RUNNING[mission_id] = asyncio.get_event_loop().create_task(_run(mission_id))
     return True
+
+
+def redo_part(mission_id: int, n: int, instruction: str = "") -> bool:
+    """Item 14 : l'utilisateur juge un texte faible, donne une instruction ;
+    l'agent repense et réécrit la section, le comité revalide, l'article est
+    réassemblé (sans relancer animation ni images)."""
+    conn = db()
+    part = conn.execute("SELECT id, note FROM parts WHERE mission_id = ?"
+                        " AND n = ?", (mission_id, n)).fetchone()
+    if not part:
+        return False
+    note = part["note"] or ""
+    if instruction.strip():
+        note = (note + f" | instruction : {instruction.strip()[:400]}")[:600]
+    conn.execute(
+        "UPDATE parts SET content = NULL, summary = NULL, score = NULL,"
+        " status = 'pending', note = ? WHERE id = ?", (note, part["id"]))
+    conn.commit()
+    log_event(mission_id, "BIGONE",
+              f"Section n°{n} refusée par l'utilisateur — reprise en réflexion"
+              + (f" : {instruction.strip()[:120]}" if instruction.strip() else ""),
+              "warn")
+    REDO.add(mission_id)
+    return start(mission_id)
 
 
 def cancel(mission_id: int) -> None:

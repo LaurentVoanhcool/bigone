@@ -13,13 +13,22 @@
     <textarea id="question" name="question" rows="3" required
       placeholder="Ex : Faut-il craindre l'effondrement des pollinisateurs ?"></textarea>
 
-    <label for="context">Fenêtre de contexte <small>(facultatif — colle ici tout ce que tu veux :
-      documents, contraintes, extraits, données… la fenêtre est très grande)</small></label>
+    <label for="context">Fenêtre de contexte <small>(facultative — autant de caractères
+      que tu veux : documents, contraintes, extraits, données…)</small></label>
     <textarea id="context" name="context" rows="18" class="big-context"
-      placeholder="Contexte libre, très grand : documents, notes, extraits, chiffres…"></textarea>
+      placeholder="Contexte libre, sans limite de caractères : documents, notes, extraits, chiffres…"></textarea>
 
-    <div class="hint">Au lancement, une clé API prépare le dispositif (agents, plan, workflow) ;
-      tout le reste tourne ensuite en bulk sur le pool de clés.</div>
+    <label for="pages">Nombre de pages voulu <small>(1 page ≈ 500 mots — l'IA découpe
+      son plan en conséquence)</small></label>
+    <select id="pages" name="pages">
+      {% for p in [1, 2, 3, 4, 5, 7, 10, 15, 20, 30] %}
+      <option value="{{ p }}" {% if p == 5 %}selected{% endif %}>{{ p }} page{{ 's' if p > 1 }}</option>
+      {% endfor %}
+    </select>
+
+    <div class="hint">Au lancement : reformulation claire de ta question, puis une clé API
+      prépare le dispositif (agents, plan, QCM) ; la recherche se fait sur des moteurs
+      libres sans inscription, et tout le reste tourne en bulk sur le pool de clés.</div>
     <button class="btn primary">Lancer la mission</button>
   </form>
 </section>

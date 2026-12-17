@@ -1,14 +1,17 @@
-"""Animation UNIVERSAL : la réponse de l'IA en diaporama SVG d'environ
-10 minutes — dialogue homme/femme en français (style carnet de recherche :
-question → réponse → approfondissement), voix françaises locales (edge-tts),
-scènes SVG animées générées par le comité."""
+"""Animation BIGONE : la réponse de l'IA en diaporama d'environ 10 minutes.
+Dialogue Léa/Marc passionnant, scènes SVG animées et lisibles (texte toujours
+cadré sur panneau plein, taille adaptative), images IA liées au dialogue,
+voix françaises locales (edge-tts), édition des textes à la demande et
+export MP4 (ffmpeg) uniquement si l'utilisateur le demande."""
 from __future__ import annotations
 
 import asyncio
 import json
 import re
+import shutil
+import subprocess
 
-from . import agents, config, tts
+from . import agents, config, imggen, tts
 from .db import db, log_event
 from .dispatcher import extract_json
 
@@ -16,17 +19,21 @@ SCENE_WORDS = 33
 MIN_SCENES = 35
 MAX_SCENES = 55
 PALETTES = {
-    "rouge": ("#7a1f1a", "#2a0d0b", "#f2e8dc", "#e0a458"),
+    "rouge": ("#7a1f1a", "#2a0d0b", "#f6efe2", "#e8a458"),
     "teal": ("#0a5c5c", "#082424", "#eef6f2", "#8fd0c0"),
     "nuit": ("#1a2247", "#070a18", "#e8ecff", "#8f9bff"),
     "ocre": ("#8a5a12", "#241708", "#fbf3e4", "#e8c97a"),
 }
 MOTIFS = ["reseau", "ville", "nature", "science", "livre", "paix",
           "economie", "abstrait"]
+EMOJIS = {"reseau": "🕸️", "ville": "🏙️", "nature": "🌿", "science": "🔬",
+          "livre": "📚", "paix": "🕊️", "economie": "📈", "abstrait": "✨"}
+VOICE_STYLE = ("prestige editorial magazine illustration, dramatic lighting, "
+               "rich texture, no text in the image")
 
 
-def _scene_words(minutes: float = 10.0) -> int:
-    return int(minutes * 150)
+def _words(minutes: float = config.ANIM_MINUTES) -> int:
+    return int(minutes * config.ANIM_WORDS_PER_MINUTE)
 
 
 def _fallback_dialogue(question: str, article: str, titre: str) -> dict:
@@ -41,15 +48,16 @@ def _fallback_dialogue(question: str, article: str, titre: str) -> dict:
             "texte": bloc[:600],
             "motif": MOTIFS[len(scenes) % len(MOTIFS)],
             "palette": list(PALETTES)[len(scenes) % len(PALETTES)],
+            "image": "",
         })
         i += 2
     if not scenes:
         scenes = [{"n": 1, "speaker": "F", "texte": question,
-                   "motif": "abstrait", "palette": "rouge"}]
+                   "motif": "abstrait", "palette": "rouge", "image": ""}]
     return {"titre": titre or question[:120], "scenes": scenes}
 
 
-def _validate(data: dict, question: str, article: str) -> dict | None:
+def _validate(data, question: str, article: str) -> dict | None:
     if not isinstance(data, dict):
         return None
     scenes = data.get("scenes")
@@ -68,6 +76,7 @@ def _validate(data: dict, question: str, article: str) -> dict | None:
             "texte": texte[:700],
             "motif": s.get("motif") if s.get("motif") in MOTIFS else "abstrait",
             "palette": s.get("palette") if s.get("palette") in PALETTES else "rouge",
+            "image": str(s.get("image", ""))[:300],
         })
     if len(clean) < 5:
         return None
@@ -77,16 +86,19 @@ def _validate(data: dict, question: str, article: str) -> dict | None:
 async def _dialogue(mission_id: int, llm) -> dict:
     camp = dict(db().execute("SELECT * FROM missions WHERE id = ?",
                              (mission_id,)).fetchone())
-    article = camp["article"] or camp["question"]
-    words = _scene_words()
+    article = camp["article_edited"] or camp["article"] or camp["question"]
+    question = camp["question_claire"] or camp["question"]
+    words = _words()
     n_scenes = max(MIN_SCENES, words // SCENE_WORDS)
     try:
         raw = await llm(mission_id, "SCÉNARISTE", [
             {"role": "system", "content": agents.DIALOGUE.format(
-                question=camp["question"], article=article[:9000],
-                words=words, n_scenes=n_scenes, motifs=", ".join(MOTIFS))}],
-            max_tokens=3500, temperature=0.7)
-        data = _validate(extract_json(raw), camp["question"], article)
+                question=question, article=article[:9000], words=words,
+                minutes=config.ANIM_MINUTES,
+                wpm=config.ANIM_WORDS_PER_MINUTE, n_scenes=n_scenes,
+                motifs=", ".join(MOTIFS))}],
+            max_tokens=3500, temperature=0.8)
+        data = _validate(extract_json(raw), question, article)
         if data:
             log_event(mission_id, "SCÉNARISTE",
                       f"Dialogue : {len(data['scenes'])} scènes", "ok")
@@ -95,8 +107,32 @@ async def _dialogue(mission_id: int, llm) -> dict:
     except Exception as exc:  # noqa: BLE001 — l'animation ne doit jamais bloquer
         log_event(mission_id, "SCÉNARISTE",
                   f"Repli rule-based : {str(exc)[:120]}", "warn")
-        return _fallback_dialogue(camp["question"], article,
-                                  camp["question"][:120])
+        return _fallback_dialogue(question, article, question[:120])
+
+
+async def _ai_images(mission_id: int, scenes: list[dict]) -> dict[int, str]:
+    """Images IA liées au dialogue : quelques scènes clés, style cohérent."""
+    n = len(scenes)
+    if n == 0:
+        return {}
+    step = max(1, n // max(1, config.ANIM_AI_IMAGES))
+    cibles = list(range(0, n, step))[:config.ANIM_AI_IMAGES]
+    briefs = []
+    for i in cibles:
+        sc = scenes[i]
+        desc = sc.get("image") or sc["texte"][:200]
+        briefs.append((f"scene{i}", f"{desc}. {VOICE_STYLE}"))
+    if not briefs:
+        return {}
+    paths = await imggen.generate(mission_id, "ILLUSTRATEUR ANIMATION", briefs,
+                                 subdir="anim")
+    out: dict[int, str] = {}
+    for key, rel in paths.items():
+        try:
+            out[int(key[5:])] = rel
+        except ValueError:
+            continue
+    return out
 
 
 def _esc(text: str) -> str:
@@ -104,8 +140,9 @@ def _esc(text: str) -> str:
             .replace(">", "&gt;").replace('"', "&quot;"))
 
 
-def _wrap(text: str, width: int = 42, lines: int = 7) -> list[str]:
-    mots, out, cur = text.split(), [], ""
+def _wrap(text: str, width: int, lines: int) -> list[str]:
+    mots = text.split()
+    out, cur = [], ""
     for m in mots:
         if len(cur) + len(m) + 1 > width:
             out.append(cur)
@@ -116,13 +153,15 @@ def _wrap(text: str, width: int = 42, lines: int = 7) -> list[str]:
             cur = f"{cur} {m}".strip()
     if cur and len(out) < lines:
         out.append(cur)
-    if len(out) == lines and len(mots) > sum(len(l.split()) for l in out):
-        out[-1] += "…"
-    return out
+    if out and len(mots) > sum(len(l.split()) for l in out):
+        out[-1] = out[-1][:width - 1] + "…"
+    return out or [text[:width]]
 
 
 def _motif_svg(motif: str, accent: str) -> str:
     a = accent
+    drift = ('<animateTransform attributeName="transform" type="translate"'
+             ' values="0 0; 8 -6; 0 0" dur="9s" repeatCount="indefinite"/>')
     if motif == "reseau":
         nodes = "".join(
             f'<circle cx="{60 + (i * 173) % 420}" cy="{90 + (i * 211) % 300}" r="5" fill="{a}">'
@@ -132,7 +171,7 @@ def _motif_svg(motif: str, accent: str) -> str:
             f'<line x1="{60 + (i * 173) % 420}" y1="{90 + (i * 211) % 300}"'
             f' x2="{60 + ((i + 1) * 173) % 420}" y2="{90 + ((i + 1) * 211) % 300}"'
             f' stroke="{a}" stroke-opacity="0.35"/>' for i in range(8))
-        return links + nodes
+        return f"<g>{drift}{links + nodes}</g>"
     if motif == "ville":
         bars = "".join(
             f'<rect x="{120 + i * 60}" y="{520 - (i * 47) % 200}" width="34"'
@@ -140,74 +179,102 @@ def _motif_svg(motif: str, accent: str) -> str:
             f'<animate attributeName="opacity" values="0.4;0.8;0.4" dur="'
             f'{4 + i % 3}s" repeatCount="indefinite"/></rect>'
             for i in range(10))
-        return bars
+        return f"<g>{drift}{bars}</g>"
     if motif == "nature":
-        hills = (f'<path d="M0,640 Q320,520 640,600 T1280,580 V720 H0 Z" fill="{a}" opacity="0.5">'
-                 f'<animate attributeName="opacity" values="0.4;0.6;0.4" dur="6s" repeatCount="indefinite"/></path>'
-                 f'<circle cx="1040" cy="150" r="52" fill="{a}" opacity="0.8">'
-                 f'<animate attributeName="r" values="48;56;48" dur="7s" repeatCount="indefinite"/></circle>')
-        return hills
+        return (f'<g>{drift}'
+                f'<path d="M0,640 Q320,520 640,600 T1280,580 V720 H0 Z" fill="{a}" opacity="0.5">'
+                f'<animate attributeName="opacity" values="0.4;0.6;0.4" dur="6s" repeatCount="indefinite"/></path>'
+                f'<circle cx="1040" cy="150" r="52" fill="{a}" opacity="0.8">'
+                f'<animate attributeName="r" values="48;56;48" dur="7s" repeatCount="indefinite"/></circle></g>')
     if motif == "science":
         orbits = "".join(
             f'<ellipse cx="900" cy="300" rx="{120 + i * 45}" ry="{46 + i * 14}"'
-            f' fill="none" stroke="{a}" stroke-opacity="0.5" transform="rotate({i * 32} 900 300)"/>'
+            f' fill="none" stroke="{a}" stroke-opacity="0.5" transform="rotate({i * 32} 900 300)">'
+            f'<animateTransform attributeName="transform" type="rotate"'
+            f' from="{i * 32} 900 300" to="{i * 32 + 360} 900 300"'
+            f' dur="{14 + i * 4}s" repeatCount="indefinite"/></ellipse>'
             for i in range(4))
-        return orbits + (f'<circle cx="900" cy="300" r="12" fill="{a}">'
-                         f'<animate attributeName="r" values="10;14;10" dur="3s" repeatCount="indefinite"/></circle>')
+        return (f'<g>{orbits}<circle cx="900" cy="300" r="12" fill="{a}">'
+                f'<animate attributeName="r" values="10;14;10" dur="3s" repeatCount="indefinite"/></circle></g>')
     if motif == "livre":
-        return (f'<rect x="760" y="220" width="300" height="380" fill="none" stroke="{a}"'
+        return (f'<g>{drift}'
+                f'<rect x="760" y="220" width="300" height="380" fill="none" stroke="{a}"'
                 f' stroke-width="4" opacity="0.7"/>'
                 f'<line x1="910" y1="220" x2="910" y2="600" stroke="{a}" stroke-width="3" opacity="0.7"/>'
                 f'<rect x="790" y="260" width="90" height="8" fill="{a}" opacity="0.6">'
-                f'<animate attributeName="opacity" values="0.3;0.8;0.3" dur="4s" repeatCount="indefinite"/></rect>')
+                f'<animate attributeName="opacity" values="0.3;0.8;0.3" dur="4s" repeatCount="indefinite"/></rect></g>')
     if motif == "paix":
         doves = "".join(
             f'<circle cx="{200 + i * 160}" cy="{170 + (i % 3) * 60}" r="7" fill="{a}" opacity="0.8">'
             f'<animate attributeName="cy" values="{170 + (i % 3) * 60};{140 + (i % 3) * 60};'
             f'{170 + (i % 3) * 60}" dur="{5 + i}s" repeatCount="indefinite"/></circle>'
             for i in range(6))
-        return (f'<path d="M0,660 Q640,560 1280,660" fill="none" stroke="{a}"'
-                f' stroke-width="3" opacity="0.6"/>' + doves)
+        return (f'<g>{drift}<path d="M0,660 Q640,560 1280,660" fill="none" stroke="{a}"'
+                f' stroke-width="3" opacity="0.6"/>{doves}</g>')
     if motif == "economie":
         pts = " ".join(f"{140 + i * 120},{520 - (i * 83) % 300}" for i in range(9))
-        return (f'<polyline points="{pts}" fill="none" stroke="{a}" stroke-width="4" opacity="0.8">'
-                f'<animate attributeName="stroke-opacity" values="0.5;1;0.5" dur="5s" repeatCount="indefinite"/></polyline>')
+        return (f'<g>{drift}<polyline points="{pts}" fill="none" stroke="{a}" stroke-width="4" opacity="0.8">'
+                f'<animate attributeName="stroke-opacity" values="0.5;1;0.5" dur="5s" repeatCount="indefinite"/></polyline></g>')
     dots = "".join(
         f'<circle cx="{(i * 197) % 1280}" cy="{(i * 131) % 720}" r="{3 + i % 5}"'
         f' fill="{a}" opacity="0.6"><animate attributeName="opacity" values="0.2;0.9;0.2"'
         f' dur="{2 + i % 5}s" repeatCount="indefinite"/></circle>' for i in range(16))
-    return dots
+    return f"<g>{drift}{dots}</g>"
 
 
-def _scene_svg(scene: dict, total: int, question: str) -> str:
+def _scene_svg(scene: dict, total: int, question: str,
+               image_rel: str | None = None) -> str:
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
     name = "Léa" if scene["speaker"] == "F" else "Marc"
-    lines = _wrap(scene["texte"])
+    texte = scene["texte"]
+    if len(texte) <= 120:
+        font, width, lines = 40, 34, 5
+    elif len(texte) <= 260:
+        font, width, lines = 32, 44, 6
+    else:
+        font, width, lines = 27, 52, 7
+    lignes = _wrap(texte, width, lines)
+    line_h = int(font * 1.45)
+    panel_h = line_h * len(lignes) + 64
+    panel_w = 1120
+    panel_y = 720 - panel_h - 60
+    emoji = EMOJIS.get(scene["motif"], "✨")
     body = "".join(
-        f'<tspan x="80" dy="{64 if i else 0}">{_esc(l)}</tspan>'
-        for i, l in enumerate(lines))
-    motif = _motif_svg(scene["motif"], accent)
+        f'<tspan x="110" dy="{line_h if i else 0}">{_esc(l)}</tspan>'
+        for i, l in enumerate(lignes))
+    if image_rel:
+        fond = (f'<image href="/media/{_esc(image_rel)}" width="1280" height="720"'
+                f' preserveAspectRatio="xMidYMid slice"/>')
+    else:
+        fond = f'<g opacity="0.5">{_motif_svg(scene["motif"], accent)}</g>'
     progress = 100.0 * (scene["n"] - 1) / max(1, total)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-<stop offset="0" stop-color="{c2}"/><stop offset="1" stop-color="{c1}"/></linearGradient></defs>
+<stop offset="0" stop-color="{c2}"><animate attributeName="stop-color" values="{c2};{c1};{c2}" dur="12s" repeatCount="indefinite"/></stop>
+<stop offset="1" stop-color="{c1}"/></linearGradient></defs>
 <rect width="1280" height="720" fill="url(#bg)"/>
-<g opacity="0.5">{motif}</g>
-<rect x="0" y="0" width="1280" height="720" fill="{c2}" opacity="0.25"/>
-<text x="80" y="64" fill="{accent}" font-family="Georgia,serif" font-size="22" letter-spacing="4">UNIVERSAL · ANIMATION</text>
-<text x="80" y="96" fill="{ink}" opacity="0.75" font-family="Georgia,serif" font-size="20">{_esc(question[:90])}</text>
-<g font-family="Georgia,serif" fill="{ink}">
-  <rect x="80" y="150" width="56" height="56" rx="28" fill="{accent}"/>
-  <text x="108" y="188" text-anchor="middle" font-size="26" fill="{c2}" font-weight="bold">{scene["speaker"]}</text>
-  <text x="152" y="188" font-size="24" opacity="0.9">{name}</text>
-  <g opacity="0">
-    <animate attributeName="opacity" from="0" to="1" dur="0.8s" fill="freeze"/>
-    <text x="80" y="300" font-size="38">{body}</text>
+{fond}
+<rect x="0" y="0" width="1280" height="720" fill="{c2}" opacity="0.18"/>
+<text x="80" y="64" fill="{accent}" font-family="Georgia,serif" font-size="24" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
+<text x="80" y="98" fill="{ink}" opacity="0.8" font-family="Georgia,serif" font-size="20">{_esc(question[:88])}</text>
+<g font-family="Georgia,serif">
+  <rect x="80" y="140" width="56" height="56" rx="28" fill="{accent}">
+    <animate attributeName="r" values="0;56;28" dur="0.6s" fill="freeze"/>
+  </rect>
+  <text x="108" y="178" text-anchor="middle" font-size="26" fill="{c2}" font-weight="bold">{scene["speaker"]}</text>
+  <text x="152" y="178" font-size="24" fill="{ink}" opacity="0.9">{name}</text>
+</g>
+<g>
+  <rect x="80" y="{panel_y}" width="{panel_w}" height="{panel_h}" rx="18"
+    fill="{c2}" opacity="0.88" stroke="{accent}" stroke-width="2"/>
+  <g font-family="Georgia,serif" fill="{ink}" font-size="{font}">
+    <animate attributeName="opacity" from="0" to="1" dur="0.7s" fill="freeze"/>
+    <text x="110" y="{panel_y + 52}">{body}</text>
   </g>
 </g>
-<rect x="0" y="700" width="1280" height="20" fill="{c2}"/>
-<rect x="0" y="700" width="{progress * 12.8:.0f}" height="20" fill="{accent}"/>
-<text x="1200" y="688" fill="{ink}" opacity="0.6" font-family="Georgia,serif" font-size="18" text-anchor="end">{scene["n"]} / {total}</text>
+<rect x="0" y="702" width="1280" height="18" fill="{c2}"/>
+<rect x="0" y="702" width="{progress * 12.8:.0f}" height="18" fill="{accent}"/>
+<text x="1200" y="694" fill="{ink}" opacity="0.65" font-family="Georgia,serif" font-size="17" text-anchor="end">{scene["n"]} / {total}</text>
 </svg>"""
 
 
@@ -228,17 +295,21 @@ async def _audio(mission_id: int, scenes: list[dict], out_dir) -> int:
 
 
 async def build(mission_id: int, llm) -> dict | None:
-    """Scénario → scènes SVG → voix → manifeste. Retourne le manifeste."""
+    """Scénario → images IA des scènes clés → SVG lisibles → voix → manifeste."""
     data = await _dialogue(mission_id, llm)
-    camp = dict(db().execute("SELECT question FROM missions WHERE id = ?",
-                             (mission_id,)).fetchone())
+    camp = dict(db().execute("SELECT question, question_claire FROM missions"
+                             " WHERE id = ?", (mission_id,)).fetchone())
+    question = camp["question_claire"] or camp["question"]
     out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
     out_dir.mkdir(parents=True, exist_ok=True)
+    _set_export(mission_id, {"state": "none"})
+    images = await _ai_images(mission_id, data["scenes"])
     total = len(data["scenes"])
     manifest_scenes = []
     for s in data["scenes"]:
         svg_path = out_dir / f"scene_{s['n']:03d}.svg"
-        svg_path.write_text(_scene_svg(s, total, camp["question"]), encoding="utf-8")
+        svg_path.write_text(
+            _scene_svg(s, total, question, images.get(s["n"])), encoding="utf-8")
         manifest_scenes.append({
             "n": s["n"], "speaker": s["speaker"],
             "name": "Léa" if s["speaker"] == "F" else "Marc",
@@ -256,13 +327,43 @@ async def build(mission_id: int, llm) -> dict | None:
         log_event(mission_id, "TTS",
                   "Aucune voix générée (hors ligne ?) : diaporama minuté sans audio",
                   "warn")
-    manifest = {"titre": data["titre"], "question": camp["question"],
-                "duree_cible_minutes": 10, "scenes": manifest_scenes}
+    manifest = {"titre": data["titre"], "question": question,
+                "duree_cible_minutes": config.ANIM_MINUTES,
+                "scenes": manifest_scenes}
     db().execute("UPDATE missions SET animation = ? WHERE id = ?",
                  (json.dumps(manifest, ensure_ascii=False), mission_id))
     db().commit()
     log_event(mission_id, "ANIMATION",
-              f"Diaporama prêt : {total} scènes, {ok} avec audio", "ok")
+              f"Diaporama prêt : {total} scènes, {ok} avec audio, "
+              f"{len(images)} image(s) IA", "ok")
+    return manifest
+
+
+async def regen_scene(mission_id: int, n: int, texte: str) -> dict | None:
+    """Édition d'un texte de scène : manifeste + SVG + voix regénérés."""
+    manifest = manifest_for(mission_id)
+    if not manifest:
+        return None
+    scene = next((s for s in manifest["scenes"] if s["n"] == n), None)
+    if not scene or not texte.strip():
+        return None
+    scene["texte"] = texte.strip()[:700]
+    camp = db().execute("SELECT question_claire FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"scene_{n:03d}.svg").write_text(
+        _scene_svg(scene, len(manifest["scenes"]),
+                   camp["question_claire"] or ""), encoding="utf-8")
+    audio = out_dir / f"scene_{n:03d}.mp3"
+    if audio.exists():
+        audio.unlink()
+    if await tts.synth(scene["texte"], scene["speaker"], audio):
+        scene["audio"] = f"mission_{mission_id}/scene_{n:03d}.mp3"
+    db().execute("UPDATE missions SET animation = ? WHERE id = ?",
+                 (json.dumps(manifest, ensure_ascii=False), mission_id))
+    db().commit()
+    log_event(mission_id, "ANIMATION", f"Scène {n} modifiée et re-synthétisée", "ok")
     return manifest
 
 
@@ -270,6 +371,152 @@ def _set_phase(mission_id: int, phase: str) -> None:
     db().execute("UPDATE missions SET phase = ? WHERE id = ?",
                  (phase, mission_id))
     db().commit()
+
+
+def _set_export(mission_id: int, state: dict) -> None:
+    db().execute("UPDATE missions SET animation_export = ? WHERE id = ?",
+                 (json.dumps(state, ensure_ascii=False), mission_id))
+    db().commit()
+
+
+def export_state(mission_id: int) -> dict:
+    row = db().execute("SELECT animation_export FROM missions WHERE id = ?",
+                       (mission_id,)).fetchone()
+    try:
+        return json.loads(row["animation_export"] or '{"state": "none"}') if row else {"state": "none"}
+    except Exception:  # noqa: BLE001
+        return {"state": "none"}
+
+
+def _ffmpeg() -> str | None:
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    local = config.BASE_DIR / "ffmpeg" / "bin"
+    for exe in ("ffmpeg.exe", "ffmpeg"):
+        if (local / exe).exists():
+            return str(local / exe)
+    return None
+
+
+def _ffprobe_duration(ffprobe: str, path) -> float | None:
+    try:
+        out = subprocess.run(
+            [ffprobe, "-v", "quiet", "-show_entries", "format=duration",
+             "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        return float(out) if out else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _png_scene(scene: dict, total: int, question: str, out_path) -> None:
+    """Version PNG (statique) de la scène pour l'export vidéo, via Pillow."""
+    from PIL import Image, ImageDraw, ImageFont
+    c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
+    img = Image.new("RGB", (1280, 720), c2)
+    d = ImageDraw.Draw(img)
+    for y in range(720):
+        t = y / 720
+        col = tuple(int(int(c2[i:i + 2], 16) * (1 - t) + int(c1[i:i + 2], 16) * t)
+                    for i in (1, 3, 5))
+        d.line([(0, y), (1280, y)], fill=col)
+    name = "Léa" if scene["speaker"] == "F" else "Marc"
+    texte = scene["texte"]
+    if len(texte) <= 120:
+        size, width, lines = 40, 34, 5
+    elif len(texte) <= 260:
+        size, width, lines = 32, 44, 6
+    else:
+        size, width, lines = 27, 52, 7
+    lignes = _wrap(texte, width, lines)
+    try:
+        font = ImageFont.truetype("georgia.ttf", size)
+        small = ImageFont.truetype("georgia.ttf", 22)
+    except Exception:  # noqa: BLE001
+        font = ImageFont.load_default()
+        small = font
+    line_h = int(size * 1.45)
+    panel_h = line_h * len(lignes) + 64
+    d.rounded_rectangle([80, 720 - panel_h - 60, 1200, 720 - 60],
+                        radius=18, fill=c2, outline=accent, width=2)
+    y = 720 - panel_h - 60 + 36
+    for l in lignes:
+        d.text((110, y), l, font=font, fill=ink)
+        y += line_h
+    d.ellipse([80, 140, 136, 196], fill=accent)
+    d.text((104, 152), scene["speaker"], font=small, fill=c2)
+    d.text((152, 152), name, font=small, fill=ink)
+    d.text((80, 44), f"BIGONE · ANIMATION", font=small, fill=accent)
+    d.text((80, 76), question[:88], font=small, fill=ink)
+    d.rectangle([0, 702, 1280, 720], fill=c2)
+    d.rectangle([0, 702, int(12.8 * 100 * (scene["n"] - 1) / max(1, total)), 720],
+                fill=accent)
+    img.save(out_path)
+
+
+async def export_mp4(mission_id: int) -> dict:
+    """Conversion uniquement à la demande : PNG par scène + audio → MP4."""
+    manifest = manifest_for(mission_id)
+    if not manifest:
+        return {"state": "error", "error": "aucune animation"}
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        _set_export(mission_id, {"state": "error",
+                                 "error": "ffmpeg absent : lance bigone.bat qui l'installe"})
+        return export_state(mission_id)
+    _set_export(mission_id, {"state": "pending", "done": 0,
+                             "total": len(manifest["scenes"])})
+    out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    camp = db().execute("SELECT question_claire FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    question = camp["question_claire"] or ""
+    ffprobe = ffmpeg.replace("ffmpeg", "ffprobe") if "ffmpeg" in ffmpeg else None
+    seg_dir = out_dir / "segments"
+    seg_dir.mkdir(exist_ok=True)
+    try:
+        concat_lines = []
+        for i, sc in enumerate(manifest["scenes"]):
+            png = seg_dir / f"scene_{sc['n']:03d}.png"
+            _png_scene(sc, len(manifest["scenes"]), question, png)
+            seg = seg_dir / f"seg_{sc['n']:03d}.mp4"
+            cmd = [ffmpeg, "-y", "-loop", "1", "-i", str(png)]
+            audio = out_dir / f"scene_{sc['n']:03d}.mp3"
+            if sc.get("audio") and audio.exists():
+                cmd += ["-i", str(audio)]
+                dur = _ffprobe_duration(ffprobe, audio) if ffprobe else None
+            else:
+                cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
+                dur = max(4.0, min(20.0, len(sc["texte"]) / 15.0))
+            cmd += ["-c:v", "libx264", "-tune", "stillimage", "-pix_fmt",
+                    "yuv420p", "-c:a", "aac", "-shortest", "-t", f"{dur:.2f}",
+                    str(seg)]
+            proc = await asyncio.to_thread(
+                subprocess.run, cmd, capture_output=True, text=True, timeout=300)
+            if proc.returncode != 0:
+                raise RuntimeError(f"ffmpeg scène {sc['n']} : {proc.stderr[-200:]}")
+            concat_lines.append(f"file '{seg}'")
+            state = export_state(mission_id)
+            state.update({"done": i + 1})
+            _set_export(mission_id, state)
+        lst = seg_dir / "list.txt"
+        lst.write_text("\n".join(concat_lines), encoding="utf-8")
+        final = out_dir / "animation.mp4"
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+             "-c", "copy", str(final)],
+            capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0:
+            raise RuntimeError(f"concat : {proc.stderr[-200:]}")
+        _set_export(mission_id, {"state": "done",
+                                 "path": f"mission_{mission_id}/animation.mp4"})
+        log_event(mission_id, "EXPORT", "MP4 exporté", "ok")
+    except Exception as exc:  # noqa: BLE001
+        _set_export(mission_id, {"state": "error", "error": str(exc)[:200]})
+        log_event(mission_id, "EXPORT", f"Échec : {str(exc)[:150]}", "error")
+    return export_state(mission_id)
 
 
 def manifest_for(mission_id: int) -> dict | None:

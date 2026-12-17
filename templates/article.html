@@ -1,15 +1,34 @@
 {% extends "base.html" %}
-{% block title %}UNIVERSAL — Article #{{ camp.id }}{% endblock %}
+{% block title %}BIGONE — Article #{{ camp.id }}{% endblock %}
 {% block body %}
 <div class="head-actions">
   <a class="btn" href="/mission/{{ camp.id }}">Retour à la mission</a>
+  <a class="btn" href="/mission/{{ camp.id }}/animation">L'animation</a>
   <a class="btn" href="/mission/{{ camp.id }}/rapport">Le rapport</a>
+  <a class="btn" href="/mission/{{ camp.id }}/article?mode=edit">✏️ Éditer l'article</a>
 </div>
-{% set imgs = imgs_view %}
 <div class="article-frame">
-  {% if imgs.get('couverture_svg') %}
-  <img class="cover-time" src="/media/{{ imgs['couverture_svg'] }}" alt="Couverture SUPER TIME MAGAZINE">
+  {% if imgs_view.get('couverture_svg') %}
+  <img class="cover-time" src="/media/{{ imgs_view['couverture_svg'] }}" alt="Couverture SUPER TIME MAGAZINE">
   {% endif %}
+  {% if edited_html %}
+  <div class="edited-badge">✏️ Version éditée par toi — <a href="/mission/{{ camp.id }}/article">revenir à l'original</a></div>
+  <div>{{ edited_html | safe }}</div>
+  {% elif edit_mode %}
+  <h2>Éditer l'article</h2>
+  <p class="meta">Texte brut (markdown simple : # titre, ## sous-titre, paragraphes séparés par une ligne vide).</p>
+  <form method="post" action="/mission/{{ camp.id }}/article/edit">
+    <textarea name="article" rows="24" class="edit-article">{{ camp.article }}</textarea>
+    <div class="qcm-actions">
+      <button class="btn primary">Enregistrer ma version</button>
+    </div>
+  </form>
+  <form method="post" action="/mission/{{ camp.id }}/article/edit" class="inline-form">
+    <input type="hidden" name="mode" value="reset">
+    <button class="btn danger">Annuler mes modifications</button>
+  </form>
+  {% else %}
   {{ camp.article_html | safe }}
+  {% endif %}
 </div>
 {% endblock %}

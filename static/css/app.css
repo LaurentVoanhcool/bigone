@@ -70,3 +70,19 @@ img.cover-time { width: 100%; max-width: 560px; display: block; margin: 0 0 1.6r
 .mag-img img { width: 100%; border: 1px solid var(--line); }
 .mag-img figcaption { font-size: .85rem; color: #777; padding: .2rem 0; }
 button.btn.danger { background: transparent; }
+.phase-emoji { font-size: 1.3rem; }
+.dots::after { content: ""; animation: dots 1.4s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.progress.big { height: 10px; background: #ddd6c6; margin: .4rem 0 .8rem; position: relative; }
+.progress.big > div { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); transition: width .4s; }
+.mini-btn { font-family: inherit; font-size: .78rem; padding: .1rem .45rem; cursor: pointer; background: #fff; border: 1px solid var(--line); border-radius: 3px; }
+.mini-btn:hover { border-color: var(--accent); color: var(--accent); }
+.question-claire { border-left: 3px solid var(--accent); padding: .3rem .6rem; margin-bottom: .6rem; background: #fff; font-style: italic; }
+.warn { color: #9a6a00; }
+.agent.working { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.edited-badge { background: #fdf3d7; border: 1px solid #e8c97a; padding: .4rem .8rem; margin-bottom: 1rem; font-size: .9rem; }
+textarea.edit-article { width: 100%; font-family: inherit; font-size: 1rem; padding: .8rem; border: 1px solid var(--line); min-height: 500px; }
+.inline-form { margin-top: .5rem; }
+.edit-zone { border: 1px solid var(--line); background: #fff; padding: 1rem; margin-top: .8rem; }
+.edit-zone label { font-weight: bold; }

@@ -1,4 +1,29 @@
 let QCM_DATA = null;
+let lastStatus = window.STATUS;
+
+const PHASES = {
+  "reformulation": ["🧠", "Le REFORMULATEUR clarifie ta demande…"],
+  "analyse": ["🧠", "L'IA maître réfléchit et recrute son comité…"],
+  "qcm interactif": ["📝", "À toi de jouer : le QCM interactif est prêt !"],
+  "recherche multi-moteurs": ["🔎", "Les agents de recherche moissonnent les moteurs libres…"],
+  "production": ["✍️", "Les experts écrivent leurs sections en parallèle…"],
+  "fact-check": ["🕵️", "Le FACT-CHECKER passe les affirmations au crible…"],
+  "débat contradictoire": ["⚔️", "Les agents se disputent — pour ton bien !"],
+  "double relecture": ["👀", "Double relecture croisée en cours…"],
+  "comité de lecture": ["⚖️", "Le comité note chaque section…"],
+  "assemblage": ["🗞️", "L'ÉDITEUR assemble l'article…"],
+  "animation": ["🎬", "Le SCÉNARISTE écrit le dialogue de l'animation…"],
+  "voix française (TTS locale)": ["🔊", "Synthèse des voix françaises…"],
+  "super time magazine": ["🖼️", "Le DIRECTEUR ARTISTIQUE prépare la une…"],
+  "terminée": ["✅", "Mission terminée !"],
+};
+
+function phaseView(phase, status) {
+  const key = Object.keys(PHASES).find(k => (phase || "").toLowerCase().startsWith(k));
+  if (key) return PHASES[key];
+  if (status === "qcm") return PHASES["qcm interactif"];
+  return ["⏳", `Phase : ${phase || "—"}`];
+}
 
 async function poll() {
   try {
@@ -79,20 +104,46 @@ async function sendQcm() {
   document.getElementById("qcm-block").classList.add("hidden");
   document.getElementById("loader").classList.remove("hidden");
   document.getElementById("loader-text").textContent =
-    "Production en bulk : le comité travaille…";
+    "🔎 Recherche puis production en bulk : le comité travaille…";
   poll();
 }
 
 function submitQcm(e) { e.preventDefault(); sendQcm(); return false; }
 
+function refaire(n) {
+  const instruction = prompt(
+    `Section n°${n} : donne tes instructions à l'IA pour refaire ce texte\n` +
+    `(vide = elle réfléchit juste mieux) :`);
+  if (instruction === null) return;
+  fetch(`/mission/${window.MISSION_ID}/part/${n}/refaire`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ instruction })
+  }).then(() => { lastStatus = "running"; poll(); });
+}
+
 function render(s) {
   const m = s.mission;
   const loader = document.getElementById("loader");
   const loaderText = document.getElementById("loader-text");
-  if (m.status === "done" || m.status === "error") {
+
+  const banner = document.getElementById("done-banner");
+  if (m.status === "done") {
     loader.classList.add("hidden");
+    if (lastStatus && lastStatus !== "done") banner.classList.remove("hidden");
+  } else if (m.status === "error") {
+    loader.classList.add("hidden");
+    loaderText.textContent = `💥 Mission arrêtée : ${m.phase}`;
   } else if (m.status !== "qcm") {
-    loaderText.textContent = `Phase : ${m.phase} — le comité travaille…`;
+    const [emoji, texte] = phaseView(m.phase, m.status);
+    loaderText.innerHTML = `<span class="phase-emoji">${emoji}</span> ${esc(texte)} <span class="dots"></span>`;
+  }
+  lastStatus = m.status;
+
+  const qc = document.getElementById("question-claire");
+  if (m.question_claire) {
+    qc.classList.remove("hidden");
+    qc.innerHTML = `<b>Question reformulée :</b> ${esc(m.question_claire)}`;
   }
 
   const masterView = document.getElementById("master-view");
@@ -110,11 +161,18 @@ function render(s) {
     `<div class="agent"><b>${esc(a.name)}</b> <span class="meta">(${esc(a.domain)})</span>` +
     `<div>${esc(a.angle)}</div></div>`).join("") || '<div class="meta">recrutement en cours…</div>';
 
-  document.getElementById("parts-list").innerHTML = (s.parts || []).map(p =>
-    `<div class="part">n°${p.n} — ${esc(p.title)} <span class="meta">· ${esc(p.agent)}</span>` +
-    ` <span class="status-${esc(p.status)}">${esc(p.status)}</span>` +
-    (p.score != null ? ` <span class="meta">${p.score}/10</span>` : "") + `</div>`).join("")
-    || '<div class="meta">plan en préparation…</div>';
+  const parts = s.parts || [];
+  const doneCount = parts.filter(p => p.score != null).length;
+  const pct = parts.length ? Math.round((100 * doneCount) / parts.length) : 0;
+  document.getElementById("parts-list").innerHTML =
+    `<div class="progress big"><div id="progress-bar" style="width:${pct}%"></div></div>` +
+    (parts.map(p =>
+      `<div class="part">n°${p.n} — ${esc(p.title)} <span class="meta">· ${esc(p.agent)}</span>` +
+      ` <span class="status-${esc(p.status)}">${esc(p.status)}</span>` +
+      (p.score != null ? ` <span class="meta">${p.score}/10</span>` : "") +
+      (p.content_present && p.status !== 'writing' ?
+        ` <button class="mini-btn" onclick="refaire(${p.n})">refaire ✏️</button>` : "") +
+      `</div>`).join("")) || '<div class="meta">plan en préparation…</div>';
 
   document.getElementById("rpm-list").innerHTML = (s.rpm || []).map(k =>
     `<div class="agent">${esc(k.label)} — ${k.rpm_used}/${k.rpm_limit} rpm` +

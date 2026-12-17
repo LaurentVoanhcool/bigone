@@ -1,14 +1,25 @@
 {% extends "base.html" %}
-{% block title %}UNIVERSAL — Animation #{{ camp.id }}{% endblock %}
+{% block title %}BIGONE — Animation #{{ camp.id }}{% endblock %}
 {% block body %}
 <div class="player-head">
   <a class="btn" href="/mission/{{ camp.id }}">Retour à la mission</a>
   <a class="btn" href="/mission/{{ camp.id }}/article">L'article</a>
+  <button id="btn-edit" class="btn" onclick="toggleEdit()">✏️ Modifier les textes</button>
+  <button id="btn-export" class="btn" onclick="exportMp4()">🎥 Exporter en MP4</button>
+  <span id="export-state" class="meta"></span>
 </div>
 <div class="player-shell">
   <div id="stage">
     <img id="scene-img" alt="scène">
     <div id="subtitle" class="subtitle"></div>
+  </div>
+  <div id="edit-zone" class="edit-zone hidden">
+    <label for="edit-texte">Texte de la scène {{ '?':'' }}<span id="edit-n"></span></label>
+    <textarea id="edit-texte" rows="4"></textarea>
+    <div class="qcm-actions">
+      <button class="btn primary" onclick="saveScene()">Enregistrer (le SVG et la voix sont régénérés)</button>
+      <span id="edit-msg" class="meta"></span>
+    </div>
   </div>
   <div class="controls">
     <button id="btn-prev" class="ctl" title="Scène précédente">⏮</button>

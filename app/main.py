@@ -9,11 +9,11 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import animation, config, engine, master, qcm, timemag
+from . import animation, config, engine, master, qcm, research, timemag
 from .db import db, log_event
 from .dispatcher import dispatcher
 
-app = FastAPI(title="UNIVERSAL")
+app = FastAPI(title="BIGONE")
 templates = Jinja2Templates(directory=str(config.BASE_DIR / "templates"))
 app.mount("/static", StaticFiles(directory=str(config.BASE_DIR / "static")), name="static")
 app.mount("/media", StaticFiles(directory=str(config.MEDIA_DIR)), name="media")
@@ -32,17 +32,20 @@ async def home(request: Request):
 
 
 @app.post("/mission/new")
-async def new_mission(question: str = Form(...), context: str = Form("")):
+async def new_mission(question: str = Form(...), context: str = Form(""),
+                      pages: int = Form(5)):
     if not question.strip():
         return RedirectResponse("/", status_code=303)
+    pages = max(1, min(config.MAX_PAGES, pages or 5))
     conn = db()
     cur = conn.execute(
-        "INSERT INTO missions(question, context, status, phase)"
-        " VALUES (?, ?, 'running', 'analyse')",
-        (question.strip()[:2000], (context or "").strip()[:200000]))
+        "INSERT INTO missions(question, context, options, status, phase)"
+        " VALUES (?, ?, ?, 'running', 'reformulation')",
+        (question.strip(), (context or "").strip(),
+         json.dumps({"pages": pages}, ensure_ascii=False)))
     conn.commit()
     mission_id = cur.lastrowid
-    log_event(mission_id, "UNIVERSAL", "Question reçue : analyse par l'IA maître")
+    log_event(mission_id, "BIGONE", "Question reçue : analyse par l'IA maître")
     engine.start(mission_id)
     return RedirectResponse(f"/mission/{mission_id}", status_code=303)
 
@@ -65,7 +68,8 @@ async def mission_status(mission_id: int):
         return JSONResponse({"error": "not found"}, status_code=404)
     conn = db()
     parts = [dict(r) for r in conn.execute(
-        "SELECT n, title, agent, section_type, status, score FROM parts"
+        "SELECT n, title, agent, section_type, status, score,"
+        " (content IS NOT NULL) AS content_present FROM parts"
         " WHERE mission_id = ? ORDER BY n", (mission_id,)).fetchall()]
     agents = [dict(r) for r in conn.execute(
         "SELECT name, domain, angle, justification FROM agents"
@@ -82,6 +86,7 @@ async def mission_status(mission_id: int):
     except Exception:  # noqa: BLE001
         mview = {}
     return {"mission": {"id": camp["id"], "question": camp["question"],
+                        "question_claire": camp["question_claire"],
                         "status": camp["status"], "phase": camp["phase"],
                         "workflow": camp["workflow"]},
             "master": {k: mview.get(k, "") for k in
@@ -144,9 +149,90 @@ async def article_page(request: Request, mission_id: int):
                         (mission_id,)).fetchone()
     if not camp:
         return RedirectResponse("/", status_code=303)
+    edited_html = None
+    if camp["article_edited"]:
+        parts = []
+        for bloc in camp["article_edited"].split("\n\n"):
+            bloc = bloc.strip()
+            if bloc.startswith("### "):
+                parts.append(f"<h3>{bloc[4:]}</h3>")
+            elif bloc.startswith("## "):
+                parts.append(f"<h2>{bloc[3:]}</h2>")
+            elif bloc.startswith("# "):
+                parts.append(f"<h1>{bloc[2:]}</h1>")
+            elif bloc:
+                parts.append(f"<p>{bloc}</p>")
+        edited_html = "\n".join(parts)
     return templates.TemplateResponse(
         request, "article.html",
-        {"camp": camp, "imgs_view": timemag.for_mission(mission_id)})
+        {"camp": camp, "imgs_view": timemag.for_mission(mission_id),
+         "edited_html": edited_html,
+         "edit_mode": request.query_params.get("mode") == "edit"})
+
+
+@app.post("/mission/{mission_id}/article/edit")
+async def article_edit(request: Request, mission_id: int):
+    camp = db().execute("SELECT id FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    form = await request.form()
+    mode = str(form.get("mode", "save"))
+    if mode == "reset":
+        db().execute("UPDATE missions SET article_edited = NULL WHERE id = ?",
+                     (mission_id,))
+    else:
+        texte = str(form.get("article", "")).strip()
+        db().execute("UPDATE missions SET article_edited = ? WHERE id = ?",
+                     (texte or None, mission_id))
+    db().commit()
+    return RedirectResponse(f"/mission/{mission_id}/article", status_code=303)
+
+
+@app.post("/mission/{mission_id}/part/{n}/refaire")
+async def part_refaire(request: Request, mission_id: int, n: int):
+    camp = db().execute("SELECT id FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    instruction = str(body.get("instruction", "")) if isinstance(body, dict) else ""
+    engine.redo_part(mission_id, n, instruction)
+    return RedirectResponse(f"/mission/{mission_id}", status_code=303)
+
+
+@app.post("/api/mission/{mission_id}/animation/scene/{n}")
+async def animation_scene_edit(request: Request, mission_id: int, n: int):
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    texte = str(body.get("texte", "")) if isinstance(body, dict) else ""
+    manifest = await animation.regen_scene(mission_id, n, texte)
+    if not manifest:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return {"ok": True, "scene": next(
+        (s for s in manifest["scenes"] if s["n"] == n), None)}
+
+
+@app.post("/mission/{mission_id}/animation/export")
+async def animation_export(mission_id: int):
+    camp = db().execute("SELECT id, animation FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp or not camp["animation"]:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    state = animation.export_state(mission_id)
+    if state.get("state") not in ("pending",):
+        asyncio.get_event_loop().create_task(animation.export_mp4(mission_id))
+    return RedirectResponse(f"/mission/{mission_id}/animation", status_code=303)
+
+
+@app.get("/api/mission/{mission_id}/animation/export")
+async def animation_export_state(mission_id: int):
+    return animation.export_state(mission_id)
 
 
 @app.get("/mission/{mission_id}/rapport", response_class=PlainTextResponse)
@@ -182,7 +268,10 @@ async def keys_page(request: Request):
     keys = db().execute(
         "SELECT k.*, COALESCE(s.requests_ok, 0) AS ok, COALESCE(s.requests_fail, 0) AS fails"
         " FROM api_keys k LEFT JOIN key_stats s ON s.key_id = k.id ORDER BY k.id").fetchall()
-    return templates.TemplateResponse(request, "keys.html", {"keys": keys})
+    return templates.TemplateResponse(
+        request, "keys.html",
+        {"keys": keys, "engines": research.engines_view(),
+         "actifs": research.engines_actifs()})
 
 
 @app.post("/keys/add")
@@ -214,7 +303,7 @@ async def keys_delete(key_id: int):
 
 
 def main() -> None:
-    uvicorn.run(app, host="127.0.0.1", port=8602, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=8603, log_level="info")
 
 
 if __name__ == "__main__":

@@ -6,16 +6,8 @@ texte de une est donc toujours net. Sans image générée (hors ligne), la
 couverture reste livrée en SVG pur."""
 from __future__ import annotations
 
-import asyncio
-import base64
 import json
-import time
-import uuid
-from pathlib import Path
-
-import httpx
-
-from . import agents, config
+from . import agents, config, imggen
 from .db import db, log_event
 from .dispatcher import dispatcher, extract_json
 
@@ -78,66 +70,6 @@ async def _briefing(mission_id: int, llm) -> dict:
         return _fallback(camp["question"])
 
 
-async def _one_image(http: httpx.AsyncClient, key, prompt: str) -> bytes | None:
-    resp = await http.post(
-        f"{config.AGNES_BASE}/images/generations",
-        json={"model": config.IMAGE_MODEL, "prompt": prompt[:1000],
-              "n": 1, "size": "1024x1024", "response_format": "b64_json"},
-        headers={"Authorization": f"Bearer {key.api_key}"})
-    if resp.status_code == 429:
-        await asyncio.sleep(5)
-        return None
-    if resp.status_code >= 400:
-        raise RuntimeError(f"HTTP {resp.status_code} : {(resp.text or '')[:150]}")
-    b64 = (resp.json().get("data") or [{}])[0].get("b64_json", "")
-    return base64.b64decode(b64) if b64 else None
-
-
-async def _generate(mission_id: int, briefs: list[tuple[str, str]]) -> dict[str, str]:
-    """briefs = [(section, prompt)] -> section -> chemin relatif."""
-    keys = await dispatcher.refresh()
-    if not keys:
-        log_event(mission_id, "PHOTOGRAPHE",
-                  "Aucune clé API : images ignorées, couverture SVG pur", "warn")
-        return {}
-    out_dir = Path(config.MEDIA_DIR) / "images" / f"mission{mission_id}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    conn = db()
-    paths: dict[str, str] = {}
-    async with httpx.AsyncClient(timeout=120.0) as http:
-        for i, (section, prompt) in enumerate(briefs):
-            png = None
-            for round_i in range(IMAGE_ROUNDS):
-                if round_i:
-                    await asyncio.sleep(config.CALL_ROUND_DELAY)
-                for offset in range(len(keys)):
-                    key = keys[(i + offset) % len(keys)]
-                    try:
-                        png = await _one_image(http, key, prompt)
-                        break
-                    except Exception as exc:  # noqa: BLE001 — clé suivante
-                        log_event(mission_id, "PHOTOGRAPHE",
-                                  f"Clé {key.label or key.key_id} échec"
-                                  f" « {section} » : {str(exc)[:100]}", "warn")
-                if png:
-                    break
-            if png:
-                name = f"{section}_{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
-                (out_dir / name).write_bytes(png)
-                rel = f"images/mission{mission_id}/{name}"
-                conn.execute(
-                    "INSERT INTO images(mission_id, section, path, prompt)"
-                    " VALUES (?, ?, ?, ?)",
-                    (mission_id, section, rel, prompt[:300]))
-                conn.commit()
-                paths[section] = rel
-                log_event(mission_id, "PHOTOGRAPHE", f"Image « {section} » générée", "ok")
-            else:
-                log_event(mission_id, "PHOTOGRAPHE",
-                          f"Image « {section} » indisponible", "warn")
-    return paths
-
-
 def _esc(text: str) -> str:
     return (text.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace('"', "&quot;"))
@@ -196,7 +128,7 @@ async def build(mission_id: int, llm) -> dict:
     for s in (brief.get("sections") or [])[:MAX_SECTIONS]:
         if isinstance(s, dict) and s.get("prompt"):
             briefs.append((str(s.get("section", "section"))[:40], str(s["prompt"])))
-    paths = await _generate(mission_id, briefs)
+    paths = await imggen.generate(mission_id, "PHOTOGRAPHE", briefs)
     out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
     out_dir.mkdir(parents=True, exist_ok=True)
     cover_rel = f"mission_{mission_id}/cover.svg"
