@@ -89,3 +89,11 @@ textarea.edit-article { width: 100%; font-family: inherit; font-size: 1rem; padd
 .inline-form { margin-top: .5rem; }
 .edit-zone { border: 1px solid var(--line); background: #fff; padding: 1rem; margin-top: .8rem; }
 .edit-zone label { font-weight: bold; }
+.rewrite-box { margin-top: 1rem; }
+.rewrite-box textarea { width: 100%; font-family: inherit; font-size: 1rem; padding: .6rem; border: 1px solid var(--line); }
+#charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+.chart-box { background: #fff; border: 1px solid var(--line); padding: 1rem; }
+.chart-box h3 { margin: 0 0 .6rem; }
+ol.sources li { margin-bottom: .25rem; }
+ol.sources a { color: var(--accent); }
+article .meta { color: #777; font-size: .85rem; }

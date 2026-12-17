@@ -101,6 +101,14 @@ async def mission_cancel(mission_id: int):
     return RedirectResponse(f"/mission/{mission_id}", status_code=303)
 
 
+@app.get("/api/mission/{mission_id}/charts")
+async def mission_charts(mission_id: int):
+    if not db().execute("SELECT id FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return {"charts": engine.charts_for(mission_id)}
+
+
 @app.get("/api/keys")
 async def keys_api():
     try:
@@ -187,6 +195,26 @@ async def article_edit(request: Request, mission_id: int):
                      (texte or None, mission_id))
     db().commit()
     return RedirectResponse(f"/mission/{mission_id}/article", status_code=303)
+
+
+@app.post("/mission/{mission_id}/article/rewrite")
+async def article_rewrite(request: Request, mission_id: int):
+    camp = db().execute("SELECT id, status FROM missions WHERE id = ?",
+                        (mission_id,)).fetchone()
+    if not camp:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    instruction = str(body.get("instruction", "")).strip() \
+        if isinstance(body, dict) else ""
+    if not instruction:
+        return JSONResponse({"error": "instruction vide"}, status_code=400)
+    if not engine.start_rewrite(mission_id, instruction):
+        return JSONResponse({"error": "une mission est déjà en cours"},
+                            status_code=409)
+    return {"ok": True}
 
 
 @app.post("/mission/{mission_id}/part/{n}/refaire")

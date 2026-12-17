@@ -188,8 +188,160 @@ async def searx(http: httpx.AsyncClient, query: str, max_results: int) -> list[d
     return []
 
 
-FETCHERS = {"duckduckgo": duckduckgo, "wikipedia": wikipedia, "arxiv": arxiv,
-            "crossref": crossref, "searx": searx}
+async def wikipedia_en(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://en.wikipedia.org/w/api.php",
+        params={"action": "query", "list": "search", "srsearch": query,
+                "srlimit": max_results, "format": "json"})
+    if not data:
+        return []
+    out = []
+    try:
+        for hit in json.loads(data).get("query", {}).get("search", []):
+            out.append({"kind": "wikipedia_en", "title": hit.get("title", "")[:200],
+                        "href": f"https://en.wikipedia.org/wiki/{hit.get('title', '').replace(' ', '_')}",
+                        "body": _clean(hit.get("snippet", ""))[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _openalex_abstract(inv: dict) -> str:
+    """Reconstruit le résumé depuis l'abstract_inverted_index d'OpenAlex."""
+    if not isinstance(inv, dict):
+        return ""
+    pos: list[tuple[int, str]] = []
+    for word, idxs in inv.items():
+        pos.extend((i, word) for i in (idxs or []))
+    pos.sort()
+    return " ".join(w for _, w in pos)[:600]
+
+
+async def openalex(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://api.openalex.org/works",
+        params={"search": query, "per-page": max_results})
+    if not data:
+        return []
+    out = []
+    try:
+        for w in json.loads(data).get("results", [])[:max_results]:
+            title = w.get("display_name") or ""
+            landing = (w.get("primary_location") or {}).get("landing_page_url") \
+                or w.get("doi") or w.get("id") or ""
+            year = w.get("publication_year") or ""
+            cited = w.get("cited_by_count") or 0
+            out.append({"kind": "openalex", "title": title[:200], "href": landing[:400],
+                        "body": f"({year}, cité {cited} fois) "
+                                f"{_openalex_abstract(w.get('abstract_inverted_index'))}"[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def pubmed(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+        params={"db": "pubmed", "term": query, "retmax": max_results,
+                "retmode": "json"})
+    if not data:
+        return []
+    try:
+        ids = json.loads(data).get("esearchresult", {}).get("idlist", [])
+    except Exception:  # noqa: BLE001
+        return []
+    if not ids:
+        return []
+    data = await _get(
+        http, "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+        params={"db": "pubmed", "id": ",".join(ids[:max_results]),
+                "retmode": "json"})
+    if not data:
+        return []
+    out = []
+    try:
+        result = json.loads(data).get("result", {})
+        for pid in result.get("uids", [])[:max_results]:
+            item = result.get(pid, {})
+            out.append({"kind": "pubmed", "title": (item.get("title") or "")[:200],
+                        "href": f"https://pubmed.ncbi.nlm.nih.gov/{pid}/",
+                        "body": f"{item.get('fulljournalname') or item.get('source') or ''} "
+                                f"({item.get('pubdate', '')})"[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def stackexchange(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://api.stackexchange.com/2.3/search/advanced",
+        params={"order": "desc", "sort": "relevance", "q": query,
+                "site": "stackoverflow", "pagesize": max_results})
+    if not data:
+        return []
+    out = []
+    try:
+        for item in json.loads(data).get("items", [])[:max_results]:
+            out.append({"kind": "stackexchange", "title": (item.get("title") or "")[:200],
+                        "href": (item.get("link") or "")[:400],
+                        "body": f"score {item.get('score', 0)}, "
+                                f"{item.get('answer_count', 0)} réponse(s), "
+                                f"tags : {', '.join((item.get('tags') or [])[:5])}"[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def hackernews(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://hn.algolia.com/api/v1/search",
+        params={"query": query, "hitsPerPage": max_results})
+    if not data:
+        return []
+    out = []
+    try:
+        for h in json.loads(data).get("hits", [])[:max_results]:
+            title = h.get("title") or h.get("story_title") or ""
+            if not title:
+                continue
+            href = h.get("url") or h.get("story_url") \
+                or f"https://news.ycombinator.com/item?id={h.get('objectID', '')}"
+            out.append({"kind": "hackernews", "title": title[:200], "href": href[:400],
+                        "body": f"{h.get('points', 0)} points, "
+                                f"{h.get('num_comments', 0)} commentaires"[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def archive_org(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    data = await _get(
+        http, "https://archive.org/advancedsearch.php",
+        params={"q": query, "fl[]": "identifier,title,description", "rows": max_results,
+                "output": "json"})
+    if not data:
+        return []
+    out = []
+    try:
+        for doc in json.loads(data).get("response", {}).get("docs", [])[:max_results]:
+            ident = doc.get("identifier") or ""
+            if not ident:
+                continue
+            desc = doc.get("description") or ""
+            if isinstance(desc, list):
+                desc = " ".join(desc)
+            out.append({"kind": "archive", "title": (doc.get("title") or ident)[:200],
+                        "href": f"https://archive.org/details/{ident}"[:400],
+                        "body": _clean(str(desc))[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+FETCHERS = {"duckduckgo": duckduckgo, "wikipedia": wikipedia,
+            "wikipedia_en": wikipedia_en, "arxiv": arxiv, "crossref": crossref,
+            "openalex": openalex, "pubmed": pubmed, "stackexchange": stackexchange,
+            "hackernews": hackernews, "archive": archive_org, "searx": searx}
 
 _SEARCH_WINDOWS: dict[int, list[float]] = {}
 
@@ -264,7 +416,48 @@ async def brave(http: httpx.AsyncClient, key_row, query: str,
     return out
 
 
-PROVIDER_FETCHERS = {"bing": bing, "google": google_cse, "brave": brave}
+async def tavily(http: httpx.AsyncClient, key_row, query: str,
+                 max_results: int) -> list[dict]:
+    data = await http.post(
+        "https://api.tavily.com/search",
+        json={"api_key": (key_row["api_key"] or "").strip(), "query": query,
+              "max_results": max_results, "search_depth": "basic"},
+        headers={"Content-Type": "application/json"})
+    if data.status_code != 200:
+        return []
+    out = []
+    try:
+        for hit in data.json().get("results", [])[:max_results]:
+            out.append({"kind": "tavily", "title": (hit.get("title") or "")[:200],
+                        "href": (hit.get("url") or "")[:400],
+                        "body": (hit.get("content") or "")[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def serper(http: httpx.AsyncClient, key_row, query: str,
+                 max_results: int) -> list[dict]:
+    data = await http.post(
+        "https://google.serper.dev/search",
+        json={"q": query, "num": max_results},
+        headers={"X-API-KEY": (key_row["api_key"] or "").strip(),
+                 "Content-Type": "application/json"})
+    if data.status_code != 200:
+        return []
+    out = []
+    try:
+        for hit in data.json().get("organic", [])[:max_results]:
+            out.append({"kind": "serper", "title": (hit.get("title") or "")[:200],
+                        "href": (hit.get("link") or "")[:400],
+                        "body": (hit.get("snippet") or "")[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+PROVIDER_FETCHERS = {"bing": bing, "google": google_cse, "brave": brave,
+                     "tavily": tavily, "serper": serper}
 
 
 def search_keys_actifs() -> list:

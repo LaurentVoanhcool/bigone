@@ -31,4 +31,85 @@
   {{ camp.article_html | safe }}
   {% endif %}
 </div>
+<div class="article-frame" id="charts-zone" style="display:none">
+  <h2>📊 Graphiques du comité</h2>
+  <div id="charts-grid"></div>
+</div>
+<div class="article-frame rewrite-box">
+  <h2>✨ Demander une réécriture complète à l'IA</h2>
+  <p class="meta">Écris ta consigne librement — elle s'applique à tout l'article.
+  Exemples : « garde tout, ajoute des recherches sur ce sujet » ·
+  « réécris tout comme le romancier X » · « plus court, plus percutant, ton journaliste ».</p>
+  <textarea id="rewrite-instruction" rows="3"
+    placeholder="Ta consigne de réécriture complète…"></textarea>
+  <div class="qcm-actions">
+    <button class="btn primary" id="rewrite-btn" onclick="sendRewrite({{ camp.id }})">Relancer la réécriture complète</button>
+  </div>
+</div>
+<script>
+async function sendRewrite(id) {
+  const btn = document.getElementById('rewrite-btn');
+  const zone = document.getElementById('rewrite-instruction');
+  const instruction = (zone.value || '').trim();
+  if (!instruction) { zone.focus(); return; }
+  btn.disabled = true;
+  btn.textContent = 'Réécriture en cours…';
+  try {
+    const r = await fetch(`/mission/${id}/article/rewrite`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({instruction})});
+    if (r.ok) { window.location.href = `/mission/${id}`; return; }
+    const err = await r.json().catch(() => ({}));
+    btn.textContent = err.error || 'Erreur — réessaie';
+  } catch (e) { btn.textContent = 'Erreur réseau — réessaie'; }
+  btn.disabled = false;
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(async function renderCharts() {
+  const grid = document.getElementById('charts-grid');
+  const zone = document.getElementById('charts-zone');
+  let charts = [];
+  try {
+    const r = await fetch('/api/mission/{{ camp.id }}/charts');
+    if (r.ok) charts = (await r.json()).charts || [];
+  } catch (e) { return; }
+  if (!charts.length) return;
+  zone.style.display = 'block';
+  const PALETTE = ['#b5342a', '#0a5c5c', '#1a2247', '#e8a458', '#8fd0c0', '#8a5a12'];
+  charts.forEach((c, i) => {
+    const box = document.createElement('div');
+    box.className = 'chart-box';
+    const h = document.createElement('h3');
+    h.textContent = c.titre || `Graphique ${i + 1}`;
+    const cv = document.createElement('canvas');
+    cv.height = 300;
+    const p = document.createElement('p');
+    p.className = 'meta';
+    p.textContent = c.note || '';
+    box.appendChild(h); box.appendChild(cv); if (c.note) box.appendChild(p);
+    grid.appendChild(box);
+    new Chart(cv, {
+      type: ['pie', 'doughnut'].includes(c.type) ? c.type : c.type,
+      data: {
+        labels: c.labels,
+        datasets: (c.datasets || []).map((d, j) => ({
+          label: d.label || '',
+          data: d.data,
+          backgroundColor: PALETTE.map(x => x + 'cc'),
+          borderColor: PALETTE[j % PALETTE.length],
+          borderWidth: c.type === 'line' ? 2 : 1
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: true,
+        plugins: { legend: { position: 'bottom', labels: { color: '#14171c' } } },
+        scales: ['pie', 'doughnut', 'radar'].includes(c.type) ? {} :
+          { x: { ticks: { color: '#14171c' } }, y: { ticks: { color: '#14171c' }, beginAtZero: true } }
+      }
+    });
+  });
+})();
+</script>
 {% endblock %}

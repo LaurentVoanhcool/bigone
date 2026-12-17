@@ -64,7 +64,7 @@ async def plan(mission_id: int, llm) -> dict:
             min_agents=3, max_agents=config.MAX_AGENTS,
             workflows=_workflows_text(), n_sections=pages,
             sections=", ".join(config.SECTION_ORDER))}],
-        max_tokens=2400, temperature=0.6)
+        max_tokens=2400, temperature=0.6, strong=True)
     data = extract_json(raw)
     if not isinstance(data, dict) or not data.get("agents") or not data.get("plan"):
         log_event(mission_id, "IA MAÎTRE",

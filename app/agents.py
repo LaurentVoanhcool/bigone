@@ -20,12 +20,14 @@ Contexte libre fourni par l'utilisateur : {context}
 3. TYPE DE CONTENU : article de fond, dossier, essai, note technique, analyse…
 4. STRATÉGIE : comment le comité doit procéder pour viser l'excellence.
 5. PUBLIC : lecteur visé, niveau, attentes.
-6. WORKFLOW : choisis-en UN dans cette liste et justifie :
+6. WORKFLOW : choisis-en UN dans cette liste et justifie. Si le type de
+   contenu est une grande forme (roman, nouvelle, scénario, code source
+   complet, manifeste long), choisis « longform » :
 {workflows}
 7. PLAN : découpe l'article en {n_sections} sections (ordre conseillé :
    {sections}) ; pour chacune : titre, agent responsable, angle.
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"maitre": "...", "type_contenu": "...", "strategie": "...", "public": "...",
   "workflow": "...", "workflow_raison": "...",
   "agents": [{{"name": "...", "domain": "...", "angle": "...",
@@ -44,6 +46,10 @@ Préférences de l'utilisateur (QCM) : {prefs}
 Documentation récoltée par les agents de recherche (retrieve-before-write,
 appuie-toi dessus, reste prudent si elle est mince) :
 {docs}
+
+Résumé glissant des sections déjà écrites (continuité : aucune répétition,
+tu prolonges l'ouvrage) :
+{resume}
 
 Ta section : n°{n} — « {title} » (rubrique {section_type})
 Angle imposé : {angle_section}
@@ -78,7 +84,7 @@ Texte :
 ---
 {texte}
 ---
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"scores": {{"fait": 0, "profondeur": 0, "style": 0, "non_redondance": 0,
              "utilite": 0, "honnêteté": 0}}, "moyenne": 0.0,
   "raisons": "...", "consignes": "réécriture à faire si moyenne < 8"}}"""
@@ -114,10 +120,69 @@ Règles impératives :
 - Interdiction absolue d'inventer un fait, un métier, un titre, une date ou
   une biographie absent des sections ci-dessus.
 
-Assemble le résultat final. Réponds STRICTEMENT en JSON :
+Assemble le résultat final. Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"titre": "...", "chapo": "...", "edito": "texte d'ouverture signé du comité, 300 mots",
   "conclusion": "texte de clôture, 200 mots",
   "sections_intro": {{"{s1}": "...", "{s2}": "..."}}}}"""
+
+
+REECRITURE = """Tu es {name}, {domain}, membre du comité UNIVERSAL.
+L'utilisateur a lu l'article complet et demande une réécriture avec cette
+consigne LIBRE, à appliquer À LA LETTRE :
+
+« {instruction} »
+
+Section actuelle « {title} » (rubrique {section_type}) :
+---
+{texte}
+---
+
+Documentation complémentaire trouvée pour cette réécriture :
+{docs}
+
+Contexte : les autres sections de l'article sont réécrites en parallèle avec
+la même consigne — reste cohérent avec le ton général qu'elle implique.
+
+Règles :
+- Si la consigne demande de GARDER du contenu, garde-le fidèlement.
+- Si elle demande d'AJOUTER des recherches, appuie-toi sur la documentation
+  ci-dessus et cite les faits qu'elle contient ; n'invente jamais un fait
+  absent de la documentation et du texte actuel.
+- Si elle impose un style (romancier, essayiste, journaliste, poète…),
+  transpose le style en conservant les faits avérés.
+- Si elle demande de raccourcir ou restructurer, obéis sans perdre l'essentiel.
+- {min_words} mots en temps normal, texte seul, sans titre ni signature."""
+
+
+GRAPHISTE = """Tu es le DATA-VISUALISEUR d'UNIVERSAL. À partir de l'article du
+comité et des sources, tu conçois jusqu'à 3 graphiques qui éclairent le
+propos (comparaisons, évolutions, répartitions).
+
+Article du comité :
+---
+{article}
+---
+Chiffres disponibles dans les sources :
+---
+{sources}
+---
+
+Règles impératives :
+- Uniquement des chiffres PRÉSENTS textuellement dans l'article ou les
+  sources : interdiction absolue d'inventer, d'estimer ou d'extrapoler une
+  valeur. Dans le doute, ne produis pas le graphique.
+- Si aucun chiffre exploitable n'existe, renvoie exactement {{"charts": []}}.
+- Types autorisés : "bar", "line", "pie", "doughnut", "radar".
+- labels = catégories (2 à 8) ; datasets.data = nombres purs alignés sur
+  les labels ; un dataset = {{\"label\": \"...\", \"data\": [...]}}.
+- titre court, note = une phrase de lecture + la source du chiffre.
+
+Réponds STRICTEMENT en JSON BRUT : le premier caractère de ta réponse
+commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code
+markdown (jamais de ```), aucun texte, aucun commentaire avant ou
+après le JSON :
+{{"charts": [{{"titre": "...", "type": "bar", "labels": ["..."],
+  "datasets": [{{"label": "...", "data": [0]}}], "note": "..."}}]}}"""
 
 
 QCM = """Tu es l'IA MAÎTRE d'UNIVERSAL. Tu viens d'analyser la question et
@@ -140,7 +205,7 @@ cocher, options), "text" (champ libre court, options = []).
 Chaque question a une option par défaut pertinente (champ "default" : la
 valeur par défaut, liste pour "multi").
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"questions": [{{"id": "type_contenu", "label": "…", "type": "single",
   "options": ["…", "…"], "default": "…"}}]}}"""
 
@@ -165,7 +230,7 @@ Question : « {question} »
 Affirmations extraites des sections (format n°section | affirmation) :
 {claims}
 Pour chaque affirmation douteuse : verdict "faux", "douteux" ou "imprécis"
-et la correction en une phrase. Réponds STRICTEMENT en JSON :
+et la correction en une phrase. Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"problems": [{{"n": 1, "claim": "…", "verdict": "…", "fix": "…"}}]}}"""
 
 
@@ -189,7 +254,7 @@ La couverture doit évoquer les thèmes TIME : enjeu de société, puissance,
 temps long, figure humaine face au monde. Style visuel : gravure/magazine
 prestige, dramaturgie, lisibilité.
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"angle_time": "comment TIME traite cette question, 2 phrases",
   "artiste": "nom de l'artiste", "raison": "pourquoi cet artiste",
   "titre_couverture": "titre de une, 6 mots max",
@@ -231,7 +296,7 @@ Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
 {motifs}), "palette" (un de : "rouge", "teal", "nuit", "ocre"),
 "image" (courte description VISUELLE en anglais de ce que montre la scène).
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"scenes": [{{"n": {debut}, "speaker": "{speaker}", "texte": "...",
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
 
@@ -254,7 +319,7 @@ littérale (« Qui est X ? ») : n'attribue jamais de métier, de domaine, de
 notoriété ou de spécialité qui ne figure pas textuellement dans la demande
 ou le contexte. La recherche documentaire tranchera, pas toi.
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"question_claire": "la question reformulée, une phrase précise",
   "interpretation": "ce que l'utilisateur veut vraiment, 1-2 phrases",
   "sous_questions": ["…", "…"]}}"""
@@ -289,6 +354,6 @@ Pour chaque scène : "speaker" ("F" ou "H"), "texte", "motif" (un de :
 "image" (courte description VISUELLE en anglais de ce que montre la scène,
 pour générer une image d'illustration cohérente avec le dialogue).
 
-Réponds STRICTEMENT en JSON :
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"titre": "...", "scenes": [{{"n": 1, "speaker": "F", "texte": "...",
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""

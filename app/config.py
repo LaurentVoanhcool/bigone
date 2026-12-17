@@ -10,6 +10,7 @@ DB_PATH = DATA_DIR / "bigone.db"
 AGNES_BASE = os.environ.get("BIGONE_AGNES_BASE", "https://apihub.agnes-ai.com/v1")
 TEXT_MODEL = os.environ.get("BIGONE_TEXT_MODEL", "agnes-3.0-flash")
 TEXT_MODEL_FALLBACK = os.environ.get("BIGONE_TEXT_MODEL_FALLBACK", "agnes-2.5-flash")
+TEXT_MODEL_STRONG = os.environ.get("BIGONE_TEXT_MODEL_STRONG", "")
 IMAGE_MODEL = os.environ.get("BIGONE_IMAGE_MODEL", "agnes-image-2.5-flash")
 MEDIA_DIR = Path(os.environ.get("BIGONE_MEDIA", str(BASE_DIR / "media")))
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
@@ -52,6 +53,8 @@ WORKFLOWS = {
     "comite": "chaque section passe par deux relectures croisées avant validité",
     "prospective": "scénarios contrastés, tendances, points de bascule, horizon",
     "audit": "vérification systématique des affirmations avant toute écriture",
+    "longform": "grande forme (roman, code, manifeste) : chapitres écrits l'un "
+                "après l'autre, chacun nourri du résumé glissant des précédents",
 }
 DEFAULT_WORKFLOW = "standard"
 
@@ -66,7 +69,9 @@ RESEARCH_ANGLES = [
 ]
 RESEARCH_TIMEOUT = 15.0
 RESEARCH_MAX_PER_ENGINE = 4
-ENGINES = ["duckduckgo", "wikipedia", "arxiv", "crossref", "searx"]
+ENGINES = ["duckduckgo", "wikipedia", "wikipedia_en", "arxiv", "crossref",
+           "openalex", "pubmed", "stackexchange", "hackernews", "archive",
+           "searx"]
 ENGINE_FAIL_RATE = 0.7
 ENGINE_MIN_TRIES = 3
 SOURCES_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BIGONE/1.0 "
@@ -104,6 +109,10 @@ SEARCH_PROVIDERS = {
                "help": "format : cléAPI|identifiantCX"},
     "brave": {"label": "Brave Search API",
               "help": "clé API Brave Search"},
+    "tavily": {"label": "Tavily Search API",
+               "help": "clé API Tavily (gratuite, 1 000 requêtes/mois)"},
+    "serper": {"label": "Serper.dev (Google)",
+               "help": "clé API Serper (gratuite, 2 500 crédits)"},
 }
 SEARCH_RESULTS_MAX = 6
 SEARCH_RPM_DEFAULT = 60

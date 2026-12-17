@@ -130,6 +130,16 @@ CREATE TABLE IF NOT EXISTS searches (
     n_results INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS charts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id INTEGER NOT NULL REFERENCES missions(id),
+    titre TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT 'bar',
+    labels TEXT NOT NULL DEFAULT '[]',
+    datasets TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 MISSION_COLUMNS = {

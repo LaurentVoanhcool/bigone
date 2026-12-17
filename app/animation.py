@@ -179,7 +179,11 @@ async def _ai_images(mission_id: int, scenes: list[dict]) -> dict[int, str]:
         sc = scenes[i]
         desc = sc.get("image") or sc["texte"][:200]
         style = presets[j % len(presets)]
-        briefs.append((f"scene{i}", f"{desc}. {style}. {config.STYLE_INSTRUCTION}"))
+        briefs.append((f"scene{i}",
+                       f"{desc}. Composition: main subject in the UPPER HALF "
+                       f"of the frame, lower third kept calm and uncluttered "
+                       f"(caption text will be overlaid there). {style}. "
+                       f"{config.STYLE_INSTRUCTION}"))
     if not briefs:
         return {}
     paths = await imggen.generate(mission_id, "ILLUSTRATEUR ANIMATION", briefs,
@@ -202,6 +206,11 @@ def _wrap(text: str, width: int, lines: int) -> list[str]:
     mots = text.split()
     out, cur = [], ""
     for m in mots:
+        if len(m) > width:
+            m = m[:width - 1] + "…"
+        if not cur:
+            cur = m
+            continue
         if len(cur) + len(m) + 1 > width:
             out.append(cur)
             cur = m
@@ -211,9 +220,23 @@ def _wrap(text: str, width: int, lines: int) -> list[str]:
             cur = f"{cur} {m}".strip()
     if cur and len(out) < lines:
         out.append(cur)
-    if out and len(mots) > sum(len(l.split()) for l in out):
+    if out and len(mots) > sum(len(l.split()) for l in out) \
+            and not out[-1].endswith("…"):
         out[-1] = out[-1][:width - 1] + "…"
-    return out or [text[:width]]
+    return [l for l in out if l] or [text[:width]]
+
+
+def _text_metrics(texte: str) -> tuple[int, int, int]:
+    """Police, largeur de ligne et nombre de lignes adaptés à la longueur :
+    jusqu'à ~660 caractères affichés sans troncature (textes ≤ 700)."""
+    n = len(texte)
+    if n <= 120:
+        return 40, 34, 5
+    if n <= 260:
+        return 32, 44, 7
+    if n <= 480:
+        return 27, 52, 9
+    return 22, 68, 11
 
 
 def _motif_svg(motif: str, accent: str) -> str:
@@ -285,26 +308,29 @@ def _scene_svg(scene: dict, total: int, question: str,
     c1, c2, ink, accent = PALETTES.get(scene["palette"], PALETTES["rouge"])
     name = "Léa" if scene["speaker"] == "F" else "Marc"
     texte = scene["texte"]
-    if len(texte) <= 120:
-        font, width, lines = 40, 34, 5
-    elif len(texte) <= 260:
-        font, width, lines = 32, 44, 6
-    else:
-        font, width, lines = 27, 52, 7
+    font, width, lines = _text_metrics(texte)
     lignes = _wrap(texte, width, lines)
     line_h = int(font * 1.45)
-    panel_h = line_h * len(lignes) + 64
+    pad = 44
+    panel_h = line_h * len(lignes) + pad * 2
     panel_w = 1120
-    panel_y = 720 - panel_h - 60
+    panel_y = max(220, 720 - panel_h - 56)
+    text_y = panel_y + pad + int(font * 0.78)
     emoji = EMOJIS.get(scene["motif"], "✨")
     body = "".join(
-        f'<tspan x="110" dy="{line_h if i else 0}">{_esc(l)}</tspan>'
+        f'<tspan x="640" dy="{line_h if i else 0}">{_esc(l)}</tspan>'
         for i, l in enumerate(lignes))
     if image_rel:
         fond = (f'<image href="/media/{_esc(image_rel)}" width="1280" height="720"'
                 f' preserveAspectRatio="xMidYMid slice"/>')
+        voile = (f'<defs><linearGradient id="voile-bas" x1="0" y1="0" x2="0" y2="1">'
+                 f'<stop offset="0.35" stop-color="{c2}" stop-opacity="0"/>'
+                 f'<stop offset="1" stop-color="{c2}" stop-opacity="0.9"/>'
+                 f'</linearGradient></defs>'
+                 f'<rect x="0" y="0" width="1280" height="720" fill="url(#voile-bas)"/>')
     else:
         fond = f'<g opacity="0.5">{_motif_svg(scene["motif"], accent)}</g>'
+        voile = ""
     progress = 100.0 * (scene["n"] - 1) / max(1, total)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -312,12 +338,13 @@ def _scene_svg(scene: dict, total: int, question: str,
 <stop offset="1" stop-color="{c1}"/></linearGradient></defs>
 <rect width="1280" height="720" fill="url(#bg)"/>
 {fond}
+{voile}
 <rect x="0" y="0" width="1280" height="720" fill="{c2}" opacity="0.18"/>
-<text x="80" y="64" fill="{accent}" font-family="Georgia,serif" font-size="24" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
-<text x="80" y="98" fill="{ink}" opacity="0.8" font-family="Georgia,serif" font-size="20">{_esc(question[:88])}</text>
+<text x="640" y="64" text-anchor="middle" fill="{accent}" font-family="Georgia,serif" font-size="24" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
+<text x="640" y="98" text-anchor="middle" fill="{ink}" opacity="0.85" font-family="Georgia,serif" font-size="20">{_esc(question[:88])}</text>
 <g font-family="Georgia,serif">
   <rect x="80" y="140" width="56" height="56" rx="28" fill="{accent}">
-    <animate attributeName="r" values="0;56;28" dur="0.6s" fill="freeze"/>
+    <animate attributeName="opacity" values="0;1" dur="0.6s" fill="freeze"/>
   </rect>
   <text x="108" y="178" text-anchor="middle" font-size="26" fill="{c2}" font-weight="bold">{scene["speaker"]}</text>
   <text x="152" y="178" font-size="24" fill="{ink}" opacity="0.9">{name}</text>
@@ -327,7 +354,7 @@ def _scene_svg(scene: dict, total: int, question: str,
     fill="{c2}" opacity="0.88" stroke="{accent}" stroke-width="2"/>
   <g font-family="Georgia,serif" fill="{ink}" font-size="{font}">
     <animate attributeName="opacity" from="0" to="1" dur="0.7s" fill="freeze"/>
-    <text x="110" y="{panel_y + 52}">{body}</text>
+    <text x="640" y="{text_y}" text-anchor="middle">{body}</text>
   </g>
 </g>
 <rect x="0" y="702" width="1280" height="18" fill="{c2}"/>
@@ -492,12 +519,7 @@ def _png_scene(scene: dict, total: int, question: str, out_path) -> None:
         d.line([(0, y), (1280, y)], fill=col)
     name = "Léa" if scene["speaker"] == "F" else "Marc"
     texte = scene["texte"]
-    if len(texte) <= 120:
-        size, width, lines = 40, 34, 5
-    elif len(texte) <= 260:
-        size, width, lines = 32, 44, 6
-    else:
-        size, width, lines = 27, 52, 7
+    size, width, lines = _text_metrics(texte)
     lignes = _wrap(texte, width, lines)
     try:
         font = ImageFont.truetype("georgia.ttf", size)
@@ -506,12 +528,15 @@ def _png_scene(scene: dict, total: int, question: str, out_path) -> None:
         font = ImageFont.load_default()
         small = font
     line_h = int(size * 1.45)
-    panel_h = line_h * len(lignes) + 64
-    d.rounded_rectangle([80, 720 - panel_h - 60, 1200, 720 - 60],
+    pad = 44
+    panel_h = line_h * len(lignes) + pad * 2
+    panel_y = max(220, 720 - panel_h - 56)
+    d.rounded_rectangle([80, panel_y, 1200, panel_y + panel_h],
                         radius=18, fill=c2, outline=accent, width=2)
-    y = 720 - panel_h - 60 + 36
+    y = panel_y + pad + int(size * 0.6)
     for l in lignes:
-        d.text((110, y), l, font=font, fill=ink)
+        w = d.textlength(l, font=font)
+        d.text((max(110, (1280 - w) / 2), y), l, font=font, fill=ink)
         y += line_h
     d.ellipse([80, 140, 136, 196], fill=accent)
     d.text((104, 152), scene["speaker"], font=small, fill=c2)
