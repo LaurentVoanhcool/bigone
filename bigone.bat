@@ -17,6 +17,21 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+rem Piege Windows : l'alias "python" du Microsoft Store existe dans le PATH
+rem mais ne fait rien. On teste qu'il repond vraiment, sinon repli sur "py -3".
+set "PYCMD=python"
+python --version >nul 2>nul
+if errorlevel 1 (
+    where py >nul 2>nul
+    if errorlevel 1 (
+        echo [BIGONE] Python est installe mais ne repond pas (alias Microsoft
+        echo             Store ?). Desactive l'alias ou installe Python depuis
+        echo             python.org en cochant "Add Python to PATH".
+        pause
+        exit /b 1
+    )
+    set "PYCMD=py -3"
+)
 
 if exist "app\main.py" goto :deps
 
@@ -57,7 +72,7 @@ echo [BIGONE] Installation terminee.
 :deps
 if not exist ".venv" (
     echo [BIGONE] Creation de l'environnement virtuel...
-    python -m venv .venv
+    %PYCMD% -m venv .venv
     if errorlevel 1 (
         echo [BIGONE] Impossible de creer le venv.
         pause

@@ -8,6 +8,9 @@
     <a class="btn" href="/mission/{{ camp.id }}/article">L'article</a>
     <a class="btn" href="/mission/{{ camp.id }}/animation">L'animation</a>
     <a class="btn" href="/mission/{{ camp.id }}/rapport">Le rapport</a>
+    {% if camp.code_manifest %}
+    <a class="btn primary" href="/mission/{{ camp.id }}/zip">⬇️ Code (ZIP)</a>
+    {% endif %}
     {% endif %}
     {% if camp.status == 'running' or camp.status == 'qcm' %}
     <form method="post" action="/mission/{{ camp.id }}/cancel"><button class="btn danger">Annuler</button></form>

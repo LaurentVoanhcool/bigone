@@ -51,11 +51,14 @@ def _domain_words(*texts: str) -> set[str]:
     return out
 
 
-def _relevant(doc: dict, domain: set[str]) -> bool:
+def _relevant(doc: dict, domain: set[str], base_words: set[str]) -> bool:
     if not domain:
         return True
-    doc_words = _domain_words(doc.get("title", ""), doc.get("body", ""))
-    return len(doc_words & domain) >= 1
+    title_words = _domain_words(doc.get("title", ""))
+    doc_words = title_words | _domain_words(doc.get("body", ""))
+    if len(doc_words & domain) >= 1:
+        return True
+    return len(title_words & base_words) >= 1
 
 
 async def _get(http: httpx.AsyncClient, url: str, **kwargs) -> str | None:
@@ -338,10 +341,80 @@ async def archive_org(http: httpx.AsyncClient, query: str, max_results: int) -> 
     return out
 
 
+_GITHUB_SEM = asyncio.Semaphore(2)
+
+
+async def github_search(http: httpx.AsyncClient, query: str,
+                        max_results: int) -> list[dict]:
+    """Recherche GitHub (dépôts et profils) — API publique sans inscription,
+    ~10 requêtes/min en anonyme : on limite la concurrence."""
+    async with _GITHUB_SEM:
+        data = await _get(
+            http, "https://api.github.com/search/repositories",
+            params={"q": query, "per_page": max_results, "sort": "best-match"})
+    if not data:
+        return []
+    out = []
+    try:
+        for item in json.loads(data).get("items", [])[:max_results]:
+            out.append({"kind": "github", "title": (item.get("full_name") or "")[:200],
+                        "href": (item.get("html_url") or "")[:400],
+                        "body": f"{item.get('description') or ''} — "
+                                f"langage : {item.get('language') or '?'}"
+                                f" [{item.get('stargazers_count', 0)} étoiles]"
+                                f" {item.get('owner', {}).get('html_url', '')}"[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+async def gnews(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    """Google News RSS (actualités) — libre, sans clé."""
+    xml = await _get(
+        http, "https://news.google.com/rss/search",
+        params={"q": query, "hl": "fr", "gl": "FR", "ceid": "FR:fr"})
+    if not xml:
+        return []
+    out = []
+    for item in re.findall(r"<item>(.*?)</item>", xml, re.S)[:max_results]:
+        t = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", item, re.S)
+        link = re.search(r"<link>(.*?)</link>", item, re.S)
+        date = re.search(r"<pubDate>(.*?)</pubDate>", item, re.S)
+        title = _clean(t.group(1)) if t else ""
+        if not title:
+            continue
+        out.append({"kind": "gnews", "title": title[:200],
+                    "href": _clean(link.group(1))[:400] if link else "",
+                    "body": f"actualité publiée le {date.group(1)}" if date else ""})
+    return out
+
+
+async def reddit(http: httpx.AsyncClient, query: str, max_results: int) -> list[dict]:
+    """Recherche Reddit (JSON public) — libre, sans inscription."""
+    data = await _get(
+        http, "https://www.reddit.com/search.json",
+        params={"q": query, "limit": max_results, "sort": "relevance"})
+    if not data:
+        return []
+    out = []
+    try:
+        for child in json.loads(data).get("data", {}).get("children", [])[:max_results]:
+            d = child.get("data", {})
+            out.append({"kind": "reddit",
+                        "title": (d.get("title") or "")[:200],
+                        "href": f"https://www.reddit.com{d.get('permalink', '')}"[:400],
+                        "body": f"r/{d.get('subreddit', '?')} — {d.get('score', 0)} points :"
+                                f" {_clean(str(d.get('selftext') or ''))[:400]}"[:600]})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 FETCHERS = {"duckduckgo": duckduckgo, "wikipedia": wikipedia,
             "wikipedia_en": wikipedia_en, "arxiv": arxiv, "crossref": crossref,
             "openalex": openalex, "pubmed": pubmed, "stackexchange": stackexchange,
-            "hackernews": hackernews, "archive": archive_org, "searx": searx}
+            "hackernews": hackernews, "archive": archive_org, "searx": searx,
+            "github": github_search, "gnews": gnews, "reddit": reddit}
 
 _SEARCH_WINDOWS: dict[int, list[float]] = {}
 
@@ -574,6 +647,7 @@ async def gather(mission_id: int, question: str,
     queries = [(a, q) for a, q in queries if q]
     actifs = engines_actifs()
     domain = _domain_words(question, *sous)
+    base_words = set(_keywords(question).lower().split())
     providers = [k for k in search_keys_actifs()
                  if k["provider"] in PROVIDER_FETCHERS]
     log_event(mission_id, "LEECHER",
@@ -601,7 +675,7 @@ async def gather(mission_id: int, question: str,
                 url = doc.get("href", "")
                 if url and url in seen:
                     continue
-                if not _relevant(doc, domain):
+                if not _relevant(doc, domain, base_words):
                     dropped += 1
                     continue
                 if url:

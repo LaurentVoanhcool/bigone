@@ -66,11 +66,18 @@ WORKFLOWS = {
     "audit": "vérification systématique des affirmations avant toute écriture",
     "longform": "grande forme (roman, code, manifeste) : chapitres écrits l'un "
                 "après l'autre, chacun nourri du résumé glissant des précédents",
+    "code": "projet logiciel complet : plan de fichiers par un architecte, "
+            "code généré en parallèle fichier par fichier, QA d'intégration, "
+            "ZIP téléchargeable",
 }
 DEFAULT_WORKFLOW = "standard"
 
 QCM_COUNT = 8
 MAX_PARALLEL_AGENTS = 3
+CODE_MAX_FILES = 10
+CODE_MAX_TOKENS_PER_FILE = 4000
+CODE_MAX_SEGMENTS = 5
+CODE_QA_MAX_FIXES = 3
 
 RESEARCH_ANGLES = [
     ("factuel", "faits vérifiés, définitions, état des lieux"),
@@ -79,10 +86,10 @@ RESEARCH_ANGLES = [
     ("contrepoids", "points de vue opposés, critiques, limites"),
 ]
 RESEARCH_TIMEOUT = 15.0
-RESEARCH_MAX_PER_ENGINE = 4
+RESEARCH_MAX_PER_ENGINE = 6
 ENGINES = ["duckduckgo", "wikipedia", "wikipedia_en", "arxiv", "crossref",
            "openalex", "pubmed", "stackexchange", "hackernews", "archive",
-           "searx"]
+           "searx", "github", "gnews", "reddit"]
 ENGINE_FAIL_RATE = 0.7
 ENGINE_MIN_TRIES = 3
 SOURCES_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BIGONE/1.0 "

@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from html import escape as _hesc
+from pathlib import Path
 
 from . import agents, animation, config, master, qcm, research, styles, timemag, typo
 from .db import db, log_event
@@ -50,6 +52,43 @@ async def _llm_long(mission_id: int, who: str, messages: list[dict], **kw) -> st
     text = await dispatcher.call_long(messages, **kw)
     log_event(mission_id, who, "réponse reçue (continuation automatique si tronquée)")
     return text
+
+
+def _prefs(mission_id: int, base: str) -> str:
+    """Préférences QCM + consignes libres écrites dans le formulaire."""
+    consignes = str(_options(mission_id).get("consignes") or "").strip()
+    if consignes:
+        return f"{base}\n- Consignes libres du formulaire : {consignes[:800]}"
+    return base
+
+
+def _safe_rel_path(p: str) -> str:
+    """Chemin relatif sûr pour écrire un fichier généré (pas de .., pas d'absolu)."""
+    parts = [seg for seg in (p or "").replace("\\", "/").split("/")
+             if seg not in ("", ".", "..")]
+    return "/".join(parts)[:160]
+
+
+def _strip_fences(text: str) -> str:
+    """Le modèle entoure parfois le fichier d'un bloc markdown : on le retire."""
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[^\n]*\n", "", text)
+        text = re.sub(r"\n?```\s*$", "", text)
+    return text.strip()
+
+
+def _code_dir(mission_id: int) -> Path:
+    d = config.MEDIA_DIR / "code" / f"mission_{mission_id}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _head_of(path: Path, chars: int = 2000) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[:chars]
+    except OSError:
+        return "(fichier absent)"
 
 
 async def _reformulate(mission_id: int) -> dict:
@@ -400,7 +439,13 @@ async def _run_impl(mission_id: int) -> None:
     if not qcm.answers_of(mission_id) and qcm.questions_for(mission_id):
         _set(mission_id, status="qcm", phase="qcm interactif")
         return
-    prefs = qcm.prefs_view(mission_id)
+    prefs = _prefs(mission_id, qcm.prefs_view(mission_id))
+    choix_workflow = str(qcm.answers_of(mission_id).get("workflow") or "").strip()
+    if choix_workflow in config.WORKFLOWS:
+        if choix_workflow != (_camp(mission_id)["workflow"] or ""):
+            _set(mission_id, workflow=choix_workflow)
+            log_event(mission_id, "BIGONE",
+                      f"Workflow choisi au QCM : {choix_workflow}", "ok")
     workflow = _camp(mission_id)["workflow"] or config.DEFAULT_WORKFLOW
     conn = db()
     camp = _camp(mission_id)
@@ -415,7 +460,7 @@ async def _run_impl(mission_id: int) -> None:
         (sous_early or []) + [p["angle"] for p in conn.execute(
             "SELECT DISTINCT angle FROM parts WHERE mission_id = ? AND angle"
             " != ''", (mission_id,)).fetchall()])
-    if not redo:
+    if not redo and workflow != "code":
         n_sources = conn.execute(
             "SELECT COUNT(*) FROM sources WHERE mission_id = ?",
             (mission_id,)).fetchone()[0]
@@ -430,88 +475,91 @@ async def _run_impl(mission_id: int) -> None:
                 or _camp(mission_id)["question"], sous)
             log_event(mission_id, "RECHERCHE",
                       f"{n} documents injectés dans les prompts des experts")
-    parts = [dict(r) for r in conn.execute(
-        "SELECT * FROM parts WHERE mission_id = ? AND content IS NULL"
-        " ORDER BY n", (mission_id,)).fetchall()]
-    agents_rows = {a["name"]: dict(a) for a in conn.execute(
-        "SELECT * FROM agents WHERE mission_id = ?", (mission_id,)).fetchall()}
-    if not agents_rows:
-        agents_rows = {"Expert": {"name": "Expert", "domain": "expert",
-                                  "angle": ""}}
-    try:
-        n_keys = len(await dispatcher.refresh())
-    except Exception:  # noqa: BLE001 — le pool peut être vide au démarrage
-        n_keys = 0
-    par = max(config.MAX_PARALLEL_AGENTS, n_keys)
-    sem = asyncio.Semaphore(par)
-
-    async def produce(part: dict) -> None:
-        agent = agents_rows.get(part["agent"]) or {
-            "name": part["agent"] or "Expert", "domain": "expert",
-            "angle": part["title"]}
-        async with sem:
-            await _produce_one(mission_id, part, agent, mview, prefs)
-
-    _set(mission_id, phase=f"production ({workflow})")
-    if parts:
-        if workflow == "longform":
-            _set(mission_id, phase="production long-form (chapitre par chapitre)")
-            resumes: list[str] = []
-            for p in parts:
-                agent = agents_rows.get(p["agent"]) or {
-                    "name": p["agent"] or "Expert", "domain": "expert",
-                    "angle": p["title"]}
-                await _produce_one(mission_id, p, agent, mview, prefs,
-                                   resume="\n".join(resumes)[-1500:])
-                row = conn.execute("SELECT content FROM parts WHERE id = ?",
-                                   (p["id"],)).fetchone()
-                resumes.append(_resume_of(row["content"] if row else ""))
-        else:
-            await asyncio.gather(*(produce(p) for p in parts))
-
-    if not redo:
-        written = [dict(r) for r in conn.execute(
-            "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
+    if workflow == "code":
+        await _run_code(mission_id, mview, prefs)
+    else:
+        parts = [dict(r) for r in conn.execute(
+            "SELECT * FROM parts WHERE mission_id = ? AND content IS NULL"
             " ORDER BY n", (mission_id,)).fetchall()]
-        _set(mission_id, phase="fact-check")
-        await _factcheck(mission_id)
-        if workflow == "debat":
-            _set(mission_id, phase="débat contradictoire")
-            names = list(agents_rows)
-            sem3 = asyncio.Semaphore(par)
+        agents_rows = {a["name"]: dict(a) for a in conn.execute(
+            "SELECT * FROM agents WHERE mission_id = ?", (mission_id,)).fetchall()}
+        if not agents_rows:
+            agents_rows = {"Expert": {"name": "Expert", "domain": "expert",
+                                      "angle": ""}}
+        try:
+            n_keys = len(await dispatcher.refresh())
+        except Exception:  # noqa: BLE001 — le pool peut être vide au démarrage
+            n_keys = 0
+        par = max(config.MAX_PARALLEL_AGENTS, n_keys)
+        sem = asyncio.Semaphore(par)
 
-            async def debat(i: int) -> None:
-                part = written[i]
-                agent = agents_rows.get(part["agent"]) or {
-                    "name": part["agent"] or "Expert", "domain": "expert",
-                    "angle": ""}
-                critique = agents_rows[names[(i + 1) % len(names)]]
-                if critique["name"] == agent["name"]:
-                    return
-                async with sem3:
-                    await _contradictoire(mission_id, part, agent, critique,
-                                          mview, prefs)
+        async def produce(part: dict) -> None:
+            agent = agents_rows.get(part["agent"]) or {
+                "name": part["agent"] or "Expert", "domain": "expert",
+                "angle": part["title"]}
+            async with sem:
+                await _produce_one(mission_id, part, agent, mview, prefs)
 
-            await asyncio.gather(*(debat(i) for i in range(len(written))))
-        if workflow == "comite":
-            _set(mission_id, phase="double relecture")
-            for part in written:
-                part = dict(conn.execute(
-                    "SELECT * FROM parts WHERE id = ?", (part["id"],)).fetchone())
+        _set(mission_id, phase=f"production ({workflow})")
+        if parts:
+            if workflow == "longform":
+                _set(mission_id, phase="production long-form (chapitre par chapitre)")
+                resumes: list[str] = []
+                for p in parts:
+                    agent = agents_rows.get(p["agent"]) or {
+                        "name": p["agent"] or "Expert", "domain": "expert",
+                        "angle": p["title"]}
+                    await _produce_one(mission_id, p, agent, mview, prefs,
+                                       resume="\n".join(resumes)[-1500:])
+                    row = conn.execute("SELECT content FROM parts WHERE id = ?",
+                                       (p["id"],)).fetchone()
+                    resumes.append(_resume_of(row["content"] if row else ""))
+            else:
+                await asyncio.gather(*(produce(p) for p in parts))
+
+        if not redo:
+            written = [dict(r) for r in conn.execute(
+                "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
+                " ORDER BY n", (mission_id,)).fetchall()]
+            _set(mission_id, phase="fact-check")
+            await _factcheck(mission_id)
+            if workflow == "debat":
+                _set(mission_id, phase="débat contradictoire")
+                names = list(agents_rows)
+                sem3 = asyncio.Semaphore(par)
+
+                async def debat(i: int) -> None:
+                    part = written[i]
+                    agent = agents_rows.get(part["agent"]) or {
+                        "name": part["agent"] or "Expert", "domain": "expert",
+                        "angle": ""}
+                    critique = agents_rows[names[(i + 1) % len(names)]]
+                    if critique["name"] == agent["name"]:
+                        return
+                    async with sem3:
+                        await _contradictoire(mission_id, part, agent, critique,
+                                              mview, prefs)
+
+                await asyncio.gather(*(debat(i) for i in range(len(written))))
+            if workflow == "comite":
+                _set(mission_id, phase="double relecture")
+                for part in written:
+                    part = dict(conn.execute(
+                        "SELECT * FROM parts WHERE id = ?", (part["id"],)).fetchone())
+                    await _review_one(mission_id, part, mview, prefs)
+        _set(mission_id, phase="comité de lecture")
+        reviewed = [dict(r) for r in conn.execute(
+            "SELECT * FROM parts WHERE mission_id = ? AND score IS NULL"
+            " AND content IS NOT NULL ORDER BY n", (mission_id,)).fetchall()]
+        sem2 = asyncio.Semaphore(par)
+
+        async def review(part: dict) -> None:
+            async with sem2:
                 await _review_one(mission_id, part, mview, prefs)
-    _set(mission_id, phase="comité de lecture")
-    reviewed = [dict(r) for r in conn.execute(
-        "SELECT * FROM parts WHERE mission_id = ? AND score IS NULL"
-        " AND content IS NOT NULL ORDER BY n", (mission_id,)).fetchall()]
-    sem2 = asyncio.Semaphore(par)
 
-    async def review(part: dict) -> None:
-        async with sem2:
-            await _review_one(mission_id, part, mview, prefs)
-
-    await asyncio.gather(*(review(p) for p in reviewed))
-    _set(mission_id, phase="assemblage")
-    await _assemble(mission_id, mview)
+        await asyncio.gather(*(review(p) for p in reviewed))
+        _set(mission_id, phase="assemblage")
+        await _assemble(mission_id, mview)
     _set(mission_id, phase="graphiques de l'article")
     try:
         await _charts(mission_id)
@@ -542,6 +590,179 @@ async def _run_impl(mission_id: int) -> None:
             log_event(mission_id, "SUPER TIME MAGAZINE",
                       f"Échec des images (non bloquant) : {str(exc)[:150]}", "warn")
     _set(mission_id, phase="terminée")
+
+
+def _code_fallback_plan(question: str) -> dict:
+    return {"titre_projet": question[:120], "langage": "Python",
+            "description": question,
+            "lancement": "python main.py",
+            "fichiers": [{"path": "main.py", "role": "point d'entrée du projet",
+                          "interfaces": "programme principal complet",
+                          "dependances": []}]}
+
+
+async def _code_gen_file(mission_id: int, plan: dict, f: dict, projet: str,
+                         langage: str, description: str, prefs: str,
+                         consigne: str = "") -> str:
+    plan_txt = json.dumps(plan.get("fichiers"), ensure_ascii=False, indent=1)
+    role = str(f.get("role", ""))
+    if consigne:
+        role = f"{role} — CORRECTION IMPOSÉE PAR LE QA : {consigne}"
+    prompt = agents.get("CODE_FILE").format(
+        langage=langage, projet=projet, description=description,
+        plan=plan_txt[:6000], path=f["path"], role=role,
+        interfaces=str(f.get("interfaces", ""))[:1500],
+        dependances=", ".join(f.get("dependances") or []) or "aucun fichier",
+        prefs=prefs)
+    content = await _llm_long(
+        mission_id, "DÉVELOPPEUR",
+        [{"role": "system", "content": prompt}],
+        max_tokens=config.CODE_MAX_TOKENS_PER_FILE, temperature=0.3,
+        max_segments=config.CODE_MAX_SEGMENTS)
+    return _strip_fences(content)
+
+
+async def _run_code(mission_id: int, mview: dict, prefs: str) -> None:
+    """Workflow « code » : plan de fichiers par l'ARCHITECTE, génération
+    PARALLÈLE fichier par fichier (un appel long par fichier, continuation
+    automatique si tronqué), QA d'intégration qui relance les fichiers
+    incohérents, manifest en base et ZIP téléchargeable."""
+    conn = db()
+    camp = _camp(mission_id)
+    question = camp["question_claire"] or camp["question"]
+    _set(mission_id, phase="conception du projet (architecte)")
+    raw = await _llm(mission_id, "ARCHITECTE LOGICIEL", [
+        {"role": "system", "content": agents.get("CODE_PLAN").format(
+            question=question, context=(camp["context"] or "(aucun)")[:4000],
+            prefs=prefs, n_files=config.CODE_MAX_FILES)}],
+        max_tokens=3000, temperature=0.4, strong=True)
+    plan = extract_json(raw)
+    if not isinstance(plan, dict) or not isinstance(plan.get("fichiers"), list) \
+            or not plan["fichiers"]:
+        log_event(mission_id, "ARCHITECTE LOGICIEL",
+                  "Plan inexploitable : repli mono-fichier", "warn")
+        plan = _code_fallback_plan(question)
+    fichiers = []
+    for f in plan["fichiers"][:config.CODE_MAX_FILES]:
+        if isinstance(f, dict) and _safe_rel_path(str(f.get("path", ""))):
+            f["path"] = _safe_rel_path(str(f["path"]))
+            fichiers.append(f)
+    if not fichiers:
+        plan = _code_fallback_plan(question)
+        fichiers = plan["fichiers"]
+    langage = str(plan.get("langage") or "Python")
+    projet = str(plan.get("titre_projet") or question[:120])
+    description = str(plan.get("description") or question)
+    log_event(mission_id, "ARCHITECTE LOGICIEL",
+              f"Projet « {projet} » ({langage}) : {len(fichiers)} fichiers —"
+              " génération parallèle", "ok")
+    try:
+        n_keys = len(await dispatcher.refresh())
+    except Exception:  # noqa: BLE001
+        n_keys = 0
+    sem = asyncio.Semaphore(max(config.MAX_PARALLEL_AGENTS, n_keys))
+    code_dir = _code_dir(mission_id)
+    generated: list[dict] = []
+
+    async def gen(f: dict) -> None:
+        try:
+            async with sem:
+                content = await _code_gen_file(
+                    mission_id, plan, f, projet, langage, description, prefs)
+            dest = code_dir / f["path"]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
+            generated.append({"path": f["path"], "role": str(f.get("role", "")),
+                              "bytes": len(content.encode("utf-8"))})
+            log_event(mission_id, "DÉVELOPPEUR",
+                      f"{f['path']} écrit ({len(content.splitlines())} lignes)", "ok")
+        except Exception as exc:  # noqa: BLE001 — un fichier raté ne tue pas le projet
+            log_event(mission_id, "DÉVELOPPEUR",
+                      f"{f.get('path')} ÉCHEC : {str(exc)[:140]}", "error")
+
+    _set(mission_id, phase="génération du code (parallèle)")
+    await asyncio.gather(*(gen(f) for f in fichiers))
+    log_event(mission_id, "DÉVELOPPEUR",
+              f"{len(generated)}/{len(fichiers)} fichier(s) généré(s)", "ok")
+
+    _set(mission_id, phase="QA d'intégration")
+    resume = "\n\n".join(
+        f"--- {f['path']} (interfaces attendues : {f.get('interfaces', '')})\n"
+        f"{_head_of(code_dir / f['path'])}"
+        for f in fichiers if (code_dir / f["path"]).exists())
+    problemes: list[dict] = []
+    try:
+        raw = await _llm(mission_id, "INGÉNIEUR D'INTÉGRATION", [
+            {"role": "system", "content": agents.get("CODE_QA").format(
+                projet=projet, langage=langage,
+                plan=json.dumps(plan.get("fichiers"), ensure_ascii=False,
+                                indent=1)[:4000],
+                resume_fichiers=resume[:9000])}],
+            max_tokens=1400, temperature=0.2, strong=True)
+        data = extract_json(raw)
+        problemes = [p for p in (data.get("problemes") or [])
+                     if isinstance(p, dict) and p.get("path")] \
+            if isinstance(data, dict) else []
+    except Exception as exc:  # noqa: BLE001 — le QA ne bloque jamais la livraison
+        log_event(mission_id, "INGÉNIEUR D'INTÉGRATION",
+                  f"QA échoué (non bloquant) : {str(exc)[:140]}", "warn")
+    for p in problemes[:config.CODE_QA_MAX_FIXES]:
+        path = _safe_rel_path(str(p.get("path")))
+        f = next((x for x in fichiers if x["path"] == path), None)
+        if not f:
+            continue
+        log_event(mission_id, "INGÉNIEUR D'INTÉGRATION",
+                  f"Incohérence détectée dans {path} : {str(p.get('probleme'))[:140]}"
+                  " → reprise", "warn")
+        try:
+            content = await _code_gen_file(
+                mission_id, plan, f, projet, langage, description, prefs,
+                consigne=str(p.get("correction") or "")[:400])
+            (code_dir / path).write_text(content, encoding="utf-8")
+            for g in generated:
+                if g["path"] == path:
+                    g["bytes"] = len(content.encode("utf-8"))
+            log_event(mission_id, "INGÉNIEUR D'INTÉGRATION",
+                      f"{path} corrigé et réécrit", "ok")
+        except Exception as exc:  # noqa: BLE001
+            log_event(mission_id, "INGÉNIEUR D'INTÉGRATION",
+                      f"{path} : correction échouée : {str(exc)[:120]}", "error")
+
+    manifest = {"titre_projet": projet, "langage": langage,
+                "description": description,
+                "lancement": str(plan.get("lancement") or ""),
+                "fichiers": generated}
+    conn.execute("UPDATE missions SET code_manifest = ? WHERE id = ?",
+                 (json.dumps(manifest, ensure_ascii=False), mission_id))
+    liste = "\n".join(f"- `{g['path']}` — {g['role']}" for g in generated)
+    lancement = str(plan.get("lancement") or "")
+    article_md = "\n\n".join([
+        f"# {projet}", description,
+        f"## Fichiers du projet\n{liste}",
+        f"## Installation et lancement\n{lancement}",
+        "Le code source complet du projet est téléchargeable en ZIP depuis "
+        "cette page (bouton « Télécharger le code (ZIP) »).",
+    ])
+    lignes_html = "".join(
+        f"<li><code>{_hesc(g['path'])}</code> — {_hesc(g['role'])} "
+        f"<span class=meta>({g['bytes']} octets)</span></li>" for g in generated)
+    article_html = "\n".join([
+        f"<h1>{_hesc(projet)}</h1>",
+        f"<p class=chapo>{_hesc(description)}</p>",
+        f"<h2>Fichiers du projet</h2><ul class=sources>{lignes_html}</ul>",
+        f"<h2>Installation et lancement</h2><p><code>{_hesc(lancement)}</code></p>",
+        "<p>Le code source complet du projet est téléchargeable en ZIP "
+        "depuis cette page.</p>",
+    ])
+    rapport = _rapport_rule_based(camp, [], mview) + "\n\n" \
+        + "=== 6. PROJET LOGICIEL GÉNÉRÉ ===\n" + liste
+    db().execute(
+        "UPDATE missions SET article = ?, article_html = ?, rapport = ?,"
+        " status = 'done', phase = 'terminée', finished_at = datetime('now')"
+        " WHERE id = ?", (article_md, article_html, rapport, mission_id))
+    db().commit()
+    log_event(mission_id, "ARCHITECTE LOGICIEL",
+              f"Projet livré : {len(generated)} fichier(s), ZIP disponible", "ok")
 
 
 def _rapport_rule_based(camp: dict, parts: list[dict], mview: dict) -> str:
@@ -791,6 +1012,7 @@ async def _rewrite_all_impl(mission_id: int, instruction: str) -> None:
         log_event(mission_id, "RECHERCHE",
                   f"Recherche complémentaire échouée (non bloquant) : "
                   f"{str(exc)[:120]}", "warn")
+    prefs = _prefs(mission_id, qcm.prefs_view(mission_id))
     mview = master.view(mission_id)
     parts = [dict(r) for r in conn.execute(
         "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"

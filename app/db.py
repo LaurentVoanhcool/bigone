@@ -150,6 +150,7 @@ MISSION_COLUMNS = {
     "animation_export": "TEXT",
     "cast": "TEXT",
     "emission_prompt": "TEXT",
+    "code_manifest": "TEXT",
 }
 
 

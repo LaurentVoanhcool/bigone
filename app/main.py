@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import zipfile
 
 import uvicorn
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (HTMLResponse, JSONResponse, PlainTextResponse,
+                               RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -34,7 +37,7 @@ async def home(request: Request):
 @app.post("/mission/new")
 async def new_mission(question: str = Form(...), context: str = Form(""),
                       pages: int = Form(5), casting: str = Form("defaut"),
-                      emission: str = Form("")):
+                      emission: str = Form(""), consignes: str = Form("")):
     if not question.strip():
         return RedirectResponse("/", status_code=303)
     pages = max(1, min(config.MAX_PAGES, pages or 5))
@@ -44,7 +47,8 @@ async def new_mission(question: str = Form(...), context: str = Form(""),
         ' "cast", emission_prompt) VALUES (?, ?, ?, \'running\', \'reformulation\','
         " ?, ?)",
         (question.strip(), (context or "").strip(),
-         json.dumps({"pages": pages}, ensure_ascii=False),
+         json.dumps({"pages": pages, "consignes": (consignes or "").strip()[:1200]},
+                    ensure_ascii=False),
          "IA" if casting == "ia" else None, (emission or "").strip()[:2000]))
     conn.commit()
     mission_id = cur.lastrowid
@@ -264,6 +268,36 @@ async def animation_export(mission_id: int):
 @app.get("/api/mission/{mission_id}/animation/export")
 async def animation_export_state(mission_id: int):
     return animation.export_state(mission_id)
+
+
+@app.get("/mission/{mission_id}/zip")
+async def mission_zip(mission_id: int):
+    row = db().execute("SELECT id, code_manifest FROM missions WHERE id = ?",
+                       (mission_id,)).fetchone()
+    if not row or not row["code_manifest"]:
+        return JSONResponse({"error": "pas de projet code pour cette mission"},
+                            status_code=404)
+    try:
+        manifest = json.loads(row["code_manifest"])
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "manifest illisible"}, status_code=500)
+    code_dir = config.MEDIA_DIR / "code" / f"mission_{mission_id}"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in manifest.get("fichiers") or []:
+            path = str(f.get("path", "")).replace("\\", "/")
+            if not path or path.startswith("/") or ".." in path.split("/"):
+                continue
+            src = code_dir / path
+            if not src.is_file():
+                continue
+            z.write(src, path)
+    if not buf.getbuffer().nbytes:
+        return JSONResponse({"error": "fichiers introuvables"}, status_code=404)
+    return Response(
+        buf.getvalue(), media_type="application/zip",
+        headers={"Content-Disposition":
+                 f'attachment; filename="bigone-code-{mission_id}.zip"'})
 
 
 @app.get("/mission/{mission_id}/rapport", response_class=PlainTextResponse)

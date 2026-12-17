@@ -393,6 +393,86 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
   "motif": "...", "palette": "rouge", "image": "..."}}]}}"""
 
 
+CODE_PLAN = """Tu es l'ARCHITECTE LOGICIEL de BIGONE : tu conçois un projet
+informatique complet, autonome, prêt à exécuter, à partir de la demande.
+
+Demande de l'utilisateur : « {question} »
+Contexte libre fourni : {context}
+Préférences (langage imposé, style, fonctionnalités) : {prefs}
+
+Conçois le plan de fichiers du projet :
+- entre 2 et {n_files} fichiers, chacun de 40 à 300 lignes — un fichier trop
+  gros est coupé net par les limites de tokens, un projet trop éclaté perd sa
+  cohérence : trouve le juste équilibre ;
+- un point d'entrée unique (ex. index.html, main.py, app.js…) ;
+- chaque fichier déclare ses INTERFACES publiques (fonctions, classes,
+  constantes, endpoints) avec leurs signatures précises : ce sont des
+  CONTRATS que les autres fichiers consomment sans avoir lu leur code ;
+- maximum de fichiers indépendants (pour une génération parallèle sans
+  attente) : minimise les dépendances entre fichiers, fais circuler les
+  données par des interfaces simples et stables ;
+- ajoute un README.md qui explique l'installation et le lancement.
+
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade et se
+termine par son fermant. Aucun bloc de code markdown, aucun texte autour :
+{{"titre_projet": "...", "langage": "...", "description": "...",
+  "lancement": "commandes exactes pour installer et lancer",
+  "fichiers": [{{"path": "chemin/relatif.ext", "role": "...",
+    "interfaces": "signatures publiques précises",
+    "dependances": ["chemin.ext"]}}]}}"""
+
+CODE_FILE = """Tu es un développeur senior ({langage}). Tu écris UN SEUL fichier
+d'un projet multi-fichiers. Le projet est déjà conçu : respecte les contrats.
+
+Projet : « {projet} » — {description}
+Plan complet du projet (contrats à respecter, interfaces de TOUS les fichiers) :
+{plan}
+
+Ton fichier : {path} — rôle : {role}
+Interfaces publiques attendues dans ce fichier : {interfaces}
+Il consomme : {dependances}
+
+Exigences :
+- Code COMPLET et exécutable : aucune fonction vide, aucun TODO, aucun
+  pseudocode, aucune abréviation « ... ».
+- Respecte EXACTEMENT les signatures du plan : un autre fichier, généré en
+  parallèle par un autre développeur, appellera ces interfaces telles quelles.
+- Si tu dépends d'un fichier en cours de génération ailleurs, implémente
+  uniquement d'après l'interface déclarée dans le plan, jamais d'après une
+  supposition.
+- Pas de dépendance externe non mentionnée dans le plan ; bibliothèques
+  standards ou déclarées uniquement.
+- Commentaires utiles et concis, en français.
+- SORTIE = le contenu BRUT du fichier, et RIEN d'autre : aucun bloc de code
+  markdown (jamais de triple apostrophe arrière), aucune phrase avant ou
+  après, aucune explication."""
+
+CODE_QA = """Tu es l'INGÉNIEUR D'INTÉGRATION du projet « {projet} » ({langage}).
+Les fichiers ont été écrits en parallèle par des développeurs différents : ton
+travail est de détecter les INCOHÉRENCES ENTRE FICHIERS avant livraison.
+
+Plan du projet :
+{plan}
+
+Extraits des fichiers générés (interfaces déclarées et appels visibles) :
+{resume_fichiers}
+
+Cherche systématiquement :
+- une interface APPELÉE dans un fichier mais définie avec un autre nom ou une
+  autre signature dans le fichier qui la déclare ;
+- un module importé qui n'existe pas dans le projet ni dans la bibliothèque
+  standard / les dépendances déclarées ;
+- un point d'entrée qui n'appelle rien ou appelle des fonctions manquantes ;
+- des doublons, des structures de données divergentes entre producteur et
+  consommateur ;
+- du pseudocode, un TODO, une fonction vide, un « ... » de remplissage.
+
+Réponds STRICTEMENT en JSON BRUT, aucun markdown :
+{{"problemes": [{{"path": "chemin du fichier à reprendre",
+  "probleme": "...", "correction": "consigne PRÉCISE de réécriture"}}]}}
+Si tout est cohérent, réponds exactement : {{"problemes": []}}"""
+
+
 CASTING = """Tu es le DIRECTEUR DE CASTING de « L'Heure Grande », l'émission
 intellectuelle de BIGONE — un débat à la FRANCE CULTURE : exigeant, érudit, vivant.
 
@@ -440,6 +520,9 @@ PROMPTS = {
     "FACTCHECK": FACTCHECK,
     "GRAPHISTE": GRAPHISTE,
     "REECRITURE": REECRITURE,
+    "CODE_PLAN": CODE_PLAN,
+    "CODE_FILE": CODE_FILE,
+    "CODE_QA": CODE_QA,
     "DIRECTEUR_ARTISTIQUE": DIRECTEUR_ARTISTIQUE,
     "CASTING": CASTING,
     "DIALOGUE_LOT": DIALOGUE_LOT,

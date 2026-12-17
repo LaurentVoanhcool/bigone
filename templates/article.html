@@ -6,6 +6,9 @@
   <a class="btn" href="/mission/{{ camp.id }}/animation">L'animation</a>
   <a class="btn" href="/mission/{{ camp.id }}/rapport">Le rapport</a>
   <a class="btn" href="/mission/{{ camp.id }}/article?mode=edit">✏️ Éditer l'article</a>
+  {% if camp.code_manifest %}
+  <a class="btn primary" href="/mission/{{ camp.id }}/zip">⬇️ Télécharger le code (ZIP)</a>
+  {% endif %}
 </div>
 <div class="article-frame">
   {% if imgs_view.get('couverture_svg') %}
