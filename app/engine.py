@@ -197,20 +197,26 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
                 public=mview.get("public", "lecteur curieux"))}],
             max_tokens=900, temperature=0.4)
         data = extract_json(raw)
-        scores = data.get("scores", {}) if isinstance(data, dict) else {}
-        try:
-            moyenne = float(data.get("moyenne") or sum(
-                v for v in scores.values() if isinstance(v, (int, float)))
-                / max(1, len(scores)))
-        except (TypeError, ValueError, ZeroDivisionError):
+        if not isinstance(data, dict):
+            log_event(mission_id, "COMITÉ DE LECTURE",
+                      "Réponse inexploitable (JSON illisible) → note de secours 7/10",
+                      "warn")
+            data = {}
+        scores = data.get("scores") if isinstance(data.get("scores"), dict) else {}
+        vals = [v for v in scores.values() if isinstance(v, (int, float))]
+        if data.get("moyenne") is None and not vals:
             moyenne = 7.0
+        else:
+            try:
+                moyenne = float(data.get("moyenne") or sum(vals) / max(1, len(vals)))
+            except (TypeError, ValueError):
+                moyenne = 7.0
         if moyenne >= config.REWRITE_THRESHOLD or \
                 round_i == config.REWRITE_MAX_ROUNDS:
             conn.execute(
                 "UPDATE parts SET score = ?, status = 'validated', note = ?"
                 " WHERE id = ?",
-                (moyenne, str(data.get("raisons", ""))[:300]
-                 if isinstance(data, dict) else "", part["id"]))
+                (moyenne, str(data.get("raisons", ""))[:300], part["id"]))
             conn.commit()
             log_event(mission_id, "COMITÉ DE LECTURE",
                       f"« {part['title']} » : {moyenne}/10 validé", "ok")
