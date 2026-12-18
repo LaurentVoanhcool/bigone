@@ -107,8 +107,13 @@ Exigences de qualité :
 - {min_words} mots minimum en temps normal, prose française dense et précise.
 - Style : {style}
 - Ligne éditoriale du comité : {editorial}
-- Pas de listes à puces, pas de sous-titres internes, jamais « en tant
-  qu'IA » : tu écris comme un expert humain qui publie.
+- Si le type de contenu est un DOCUMENT UTILITAIRE (manuel stratégique,
+  plan d'action, guide, mode d'emploi, protocole), structure pour
+  l'EXÉCUTION : listes à puces, étapes numérotées, gras sur les points
+  clés, actions concrètes avec qui/quoi/quand — pas de prose d'essayiste.
+- Sinon (article, dossier, essai) : prose dense, pas de listes à puces,
+  pas de sous-titres internes, jamais « en tant qu'IA » : tu écris comme
+  un expert humain qui publie.
 - Apporte du FAIT et de la SUBSTANCE propres à ton domaine, pas des
   généralités.
 - Intégrité factuelle : n'invente JAMAIS un fait, une date, un chiffre, un
@@ -334,6 +339,12 @@ Règles impératives :
 - Uniquement des chiffres PRÉSENTS textuellement dans l'article ou les
   sources : interdiction absolue d'inventer, d'estimer ou d'extrapoler une
   valeur. Dans le doute, ne produis pas le graphique.
+- INTERDIT : les graphiques auto-référentiels qui comptent la structure du
+  document lui-même (nombre de sections, de piliers, de formats, de
+  variantes, de points d'une liste) — ils n'apprennent RIEN au lecteur.
+  Un graphique doit apporter une information du MONDE décrit par l'article :
+  comparaison, évolution temporelle, répartition, hiérarchie de quantités
+  réelles (budgets, audiences, dates, populations, résultats).
 - Si aucun chiffre exploitable n'existe, renvoie exactement {{"charts": []}}.
 - Types autorisés : "bar", "line", "pie", "doughnut", "radar".
 - labels = catégories (2 à 8) ; datasets.data = nombres purs alignés sur
@@ -358,10 +369,20 @@ Question : « {question} »
 Dispositif prévu : maître = {maitre} ; type de contenu = {type_contenu} ;
 workflow = {workflow} ; agents = {agents}
 
-Couvre au moins : le type de contenu, la stratégie, le public visé, le
-workflow (reprise de ta liste), le ton, la longueur, et une question à cases
-à cocher pour valider ou compléter les agents recrutés (options = les noms
-des agents + des profils supplémentaires utiles).
+Couvre au moins : le FORMAT DE RENDU EXACT (la question la plus importante :
+qu'est-ce que l'utilisateur doit RECEVOIR — un manuel stratégique
+opérationnel, un article de presse, un dossier, un roman, un plan
+d'action ? — avec la réponse par défaut alignée sur ce que sa demande
+décrit LITTÉRALEMENT), la stratégie, le public visé, le workflow (reprise
+de ta liste), le ton, la longueur, et une question à cases à cocher pour
+valider ou compléter les agents recrutés (options = les noms des agents +
+des profils supplémentaires utiles).
+IMPORTANT sur le format de rendu : si l'utilisateur demande un document
+UTILITAIRE (manuel, plan, stratégie, guide, mode d'emploi), l'option par
+défaut DOIT être ce document utilitaire — jamais un récit, jamais une
+analyse littéraire. À l'inverse, s'il demande une fiction, aucune option
+« essai analytique » par défaut. Le QCM est le dernier garde-fou : c'est
+là que l'utilisateur verrouille ce qu'il veut recevoir.
 
 Types de question autorisés : "single" (un choix, options), "multi" (cases à
 cocher, options), "text" (champ libre court, options = []).
@@ -442,20 +463,20 @@ Article du comité (la matière à dramatiser) :
 Durée cible : {minutes} minutes — environ {n_scenes} scènes de dialogue.
 
 CONSTRUIS L'ARC DE L'ÉMISSION en mouvements numérotés (4 à 7 mouvements),
-comme une symphonie ou une bonne heure de France Culture :
-- ouverture : l'accroche qui saisit (un fait troublant, une image forte,
-  une contradiction du sujet) — JAMAIS une définition scolaire ;
-- montée : les faits, les tenants et les aboutissants, les zones d'ombre ;
-- nœud : le point de désaccord central, ce qui divise vraiment ;
-- tension : le contre-argument le plus fort, l'objection qui dérange ;
-- bascule : le renversement de perspective, ce que personne ne voit ;
-- dénouement : ce qu'on peut conclure honnêtement, et ce qui reste ouvert ;
-- finale : la dernière réplique qui reste en tête.
+comme un bon podcast de fond qui fait DÉCOUVRIR le document à ses
+auditeurs (esprit NotebookLM) :
+- ouverture : l'accroche qui saisit — le fait, le chiffre ou la phrase de
+  l'article la plus frappante, annoncée comme une promesse à l'auditeur ;
+- parcours : les mouvements suivent la LOGIQUE DU DOCUMENT (ses parties,
+  ses idées dans leur ordre utile), pas une dispute philosophique : chaque
+  mouvement = un pan du document que les animateurs font découvrir ;
+- nœud : le point le plus fort ou le plus discuté du document ;
+- bascule : ce que l'auditeur comprend ici qui change sa lecture du début ;
+- dénouement + finale : ce que l'auditeur retient, et la dernière réplique.
 
 Pour chaque mouvement : où il commence et où il finit (numéros de scènes),
-son idée directrice, son ton, et ce que chaque voix (JULIAN, ÉLÉA) y
-défend. Les deux voix doivent avoir des arcs : elles peuvent évoluer,
-concéder, changer d'angle — mais chacune garde son caractère.
+son idée directrice, son ton, et QUELLE PARTIE DU DOCUMENT y est explorée
+(JULIAN et ÉLÉA la font écouter et la commentent pour les auditeurs).
 
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"titre": "titre de l'émission",
@@ -485,36 +506,46 @@ l'arc global, respecte les idées et les tonalités des mouvements couverts) :
 Scènes déjà écrites (continuité : ne répète rien, enchaîne naturellement) :
 {deja}
 
-LES DEUX VOIX :
-- JULIAN (H) : l'esprit libre de Julian Assange — insider, transparence
-  radicale, ironie mordante, méfiance envers le pouvoir et les narrations
-  officielles, provocations fécondes, goût des faits bruts et des systèmes.
-- ÉLÉA (F) : une essayiste qui pense comme George Steiner — érudition
-  vertigineuse, références aux grandes œuvres et aux grands penseurs,
-  exigence de hauteur, lyrisme mesuré, hospitalité envers l'idée adverse
-  avant de la mettre à l'épreuve, sens de la formule définitive.
+LES DEUX VOIX — deux co-animateurs qui FONT ÉCOUTER LE DOCUMENT à leurs
+auditeurs (esprit NotebookLM / bon podcast de fond), pas deux philosophes
+qui dérivent hors sujet :
+- JULIAN (H) : l'animateur curieux et direct — il lit le document comme un
+  journaliste, en extrait les passages les plus frappants, les cite, les
+  reformule en langage parlé, creuse les chiffres, joue l'avocat du
+  sceptique pour forcer la précision, s'adresse aux auditeurs (« vous »).
+- ÉLÉA (F) : la co-animatrice érudite et chaleureuse — elle donne le
+  contexte derrière chaque point du document, relie les passages entre eux,
+  raconte l'anecdote qui rend l'idée mémorable, reformule pour qu'on
+  retienne, s'adresse aussi aux auditeurs.
+
+RÈGLE NUMÉRO UN — AUCUNE DÉRIVE : chaque scène DOIT s'appuyer sur un
+élément CONCRET de l'article ci-dessus — un chiffre, une date, une phrase
+citée, un passage, un acteur, un événement, un outil, une échéance — cité
+ou clairement reformulé et commenté. Interdiction absolue d'une
+conversation abstraite qui flotterait au-dessus du sujet : si une scène
+pourrait s'écrire sans cet article précis, elle est fausse et sera rejetée.
+Les animateurs font AVANCER la découverte du document pour l'auditeur.
 
 RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
-- C'est un DÉBAT, pas un oral d'examen : ils se coupent, se relancent,
-  concèdent un point pour mieux rebondir, se taquinent, montent en tension,
-  retombent dans la confidence, repartent. Les accords sont rares et gagnés.
+- C'est une ÉMISSION À DEUX, pas un oral d'examen : ils se coupent, se
+  relancent, s'étonnent, complètent, soulèvent un doute, rebondissent, se
+  taquinent ; ils parlent AUX AUDITEURS autant qu'entre eux.
 - PROLONGER, JAMAIS RÉPÉTER : la première scène de ce lot doit prolonger
   la dernière des scènes déjà écrites (reprendre son fil, la contredire,
   la creuser) — jamais la résumer ni repartir de zéro. Une idée déjà dite
-  est acquise : on avance toujours vers une idée neuve.
-- RYTHME VARIABLE : des échanges d'une phrase (bille TCP, ironie) alternent
-  avec des développements plus amples (2-3 phrases denses). Jamais deux
-  scènes consécutives avec la même longueur et la même structure.
-- CITER LES GRANDS PENSEURS quand c'est juste et éclairant : Steiner,
-  Simone Weil, Arendt, Borges, Cioran, Camus, Pascal, Lévi-Strauss,
-  Orwell, Soljénitsyne… Paraphrase fidèle ou citation célèbre avérée
-  uniquement — n'invente JAMAIS une citation ni un chiffre absent de
-  l'article. Le mot d'un penseur doit servir l'argument, jamais décorer.
-- Chaque scène apporte une idée NOUVELLE : anecdote précise, fait de
-  l'article, référence, expérience de pensée, point de bascule historique.
+  est acquise : on avance toujours vers l'élément suivant du document.
+- RYTHME VARIABLE : des échanges d'une phrase alternent avec des
+  développements plus amples (2-3 phrases denses). Jamais deux scènes
+  consécutives avec la même longueur et la même structure.
+- EXPLIQUER, PAS BOSSETER : un jargon du document est immédiatement traduit
+  en image concrète ; un chiffre est mis en perspective parlée (« ça fait
+  plus que… »). N'invente JAMAIS un fait, un chiffre ou une citation
+  absents de l'article.
+- Chaque scène apporte un élément NOUVEAU du document : le lot doit couvrir
+  la PARTIE correspondante de l'article, pas la refaire danser.
 - Aucune formule de politesse, aucune reprise mécanique (« tu as raison »,
   « justement », « c'est intéressant » plus d'une fois par lot), aucune
-  question rhétorique qui n'en est pas une, aucun jargon non expliqué.
+  question rhétorique qui n'en est pas une.
 - Terminer les scènes sur des tensions, des désaccords ouverts ou des
   questions qui donnent envie de la suite ; la scène {fin} peut ouvrir un
   horizon pour le lot suivant.

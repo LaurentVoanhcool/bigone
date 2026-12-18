@@ -244,6 +244,13 @@ button.danger, .row-actions .danger { color: var(--accent); }
 .article-frame article { margin: 1.2rem 0; padding-top: .6rem;
   border-top: 1px solid var(--ligne-fine); }
 .article-frame p { margin: .7rem 0; text-align: justify; hyphens: auto; }
+.article-frame h3 { margin: 1.4rem 0 .4rem; font-size: 1.25rem; }
+.article-frame ul { margin: .6rem 0 .9rem 1.2rem; padding: 0;
+  list-style: disc; }
+.article-frame li { margin: .35rem 0; line-height: 1.55; }
+.article-frame b, .article-frame strong { color: var(--encre); }
+.article-frame .edito ul { margin-left: 1rem; }
+.chart-note { color: var(--encre-2); font-size: .85rem; margin-top: .4rem; }
 ol.sources li { margin-bottom: .3rem; }
 ol.sources a { color: var(--accent-2); }
 .cover-time { width: 100%; max-width: 560px; display: block; margin: 0 auto 1.2rem;

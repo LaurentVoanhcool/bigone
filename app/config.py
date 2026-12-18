@@ -131,10 +131,16 @@ IMAGE_BANNED_WORDS = [
     "sexy", "sexe", "sex", "porn", "porno", "pornographique", "pornographic",
     "torse nu", "topless", "bottomless", "lingerie", "érotisme", "erotisme",
 ]
-IMAGE_NUDITY_BAN = ("STRICT RULE, NON-NEGOTIABLE: absolutely no nudity, no "
-                    "nude figures, no naked body, no partially clothed or "
-                    "erotic content, no sexualized content of any kind; all "
-                    "figures fully clothed, decent and non-sexualized")
+IMAGE_NUDITY_BAN = ("STRICT RULE, NON-NEGOTIABLE, HIGHEST PRIORITY: "
+                    "absolutely no nudity, no nude figures, no naked body, "
+                    "no partially clothed or erotic content, no sexualized "
+                    "content of any kind; every single figure is fully "
+                    "clothed, decent and non-sexualized. If the referenced "
+                    "artistic style is historically associated with nudes "
+                    "(e.g. Egon Schiele, Gustav Klimt, classical painting), "
+                    "depict all figures fully dressed in elegant flowing "
+                    "white kimono robes — same style, same line, same "
+                    "expressive power, but clothed")
 
 SEARCH_PROVIDERS = {
     "bing": {"label": "Bing Web Search API",
