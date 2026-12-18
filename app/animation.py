@@ -270,8 +270,22 @@ async def _dialogue(mission_id: int, llm) -> dict:
     return {"titre": titre or question[:120], "scenes": scenes}
 
 
+def _visuel_scene(sc: dict, question: str) -> str:
+    """Le VISUEL d'une scène : la description d'image du scénariste s'il en
+    a donné une, sinon une évocation symbolique de la question — JAMAIS le
+    texte du dialogue (titre, intro, phrases brutes), qui produit des
+    images incohérentes."""
+    desc = (sc.get("image") or "").strip()
+    if desc:
+        return desc
+    return (f"editorial illustration evoking the subject: {question[:180]}. "
+            "One clear symbolic scene with a concrete subject in the "
+            "foreground, full composition, no text")
+
+
 async def _ai_images(mission_id: int, scenes: list[dict],
-                     fmt: str = "paysage") -> dict[int, str]:
+                     fmt: str = "paysage",
+                     question: str = "") -> dict[int, str]:
     """Images IA liées au dialogue : de nombreuses scènes clés, en parallèle
     sur toutes les clés, style tournant parmi les presets d'artistes."""
     n = len(scenes)
@@ -287,7 +301,7 @@ async def _ai_images(mission_id: int, scenes: list[dict],
     briefs = []
     for j, i in enumerate(cibles):
         sc = scenes[i]
-        desc = sc.get("image") or sc["texte"][:200]
+        desc = _visuel_scene(sc, question)
         style = presets[j % len(presets)]
         briefs.append((f"scene{i}",
                        f"{desc}. {hint}. Composition: main subject in the UPPER HALF "
@@ -522,7 +536,7 @@ async def build(mission_id: int, llm, style_images: dict[str, str] | None = None
     out_dir = config.MEDIA_DIR / f"mission_{mission_id}"
     out_dir.mkdir(parents=True, exist_ok=True)
     _set_export(mission_id, {"state": "none"})
-    images = await _ai_images(mission_id, data["scenes"], fmt)
+    images = await _ai_images(mission_id, data["scenes"], fmt, question)
     style_pool = [p for p in (style_images or {}).values() if p]
     if style_pool:
         libres = [s["n"] for s in data["scenes"] if s["n"] not in images]

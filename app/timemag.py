@@ -37,9 +37,12 @@ def _fallback(question: str) -> dict:
         "ligne_2": "Enquête multi-agents",
         "prompt_couverture": (
             f"Editorial magazine cover illustration in the style of "
-            f"{ARTISTES[cle]}, about: {question}. Dramatic composition, "
-            "human figure facing the world, prestige magazine aesthetic, "
-            "no text in the image"),
+            f"{ARTISTES[cle]}, about: {question}. A concrete scene that "
+            "visibly represents this exact subject fills the frame: one "
+            "recognizable subject (object, place, figure or symbol of the "
+            "topic) in the foreground, full composition, dramatic lighting, "
+            "no empty void, no half-empty decorative frame. Prestige "
+            "magazine aesthetic, no text in the image"),
         "sections": [],
     }
 

@@ -40,7 +40,7 @@ def _clean(text: str) -> str:
 def _keywords(text: str) -> str:
     words = [w for w in re.findall(r"[a-zà-ÿ0-9-]{2,}", text.lower())
              if w not in STOP]
-    return " ".join(words[:10])
+    return " ".join(words[:7])
 
 
 def _domain_words(*texts: str) -> set[str]:
@@ -631,7 +631,13 @@ async def gather(mission_id: int, question: str,
     sans inscription ; tout est journalisé dans la table searches."""
     conn = db()
     base = _keywords(question)
-    sous = [q for q in (sous_questions or []) if isinstance(q, str) and q.strip()]
+    meta = ("je veux", "je voudrais", "pas un roman", "pas de roman",
+            "réécrit", "reecrit", "refais", "refaire", "consigne",
+            "formulation", "le nom référençant", "que voulait dire",
+            "l'utilisateur")
+    sous = [q for q in (sous_questions or [])
+            if isinstance(q, str) and q.strip()
+            and not any(m in q.lower() for m in meta)]
     queries: list[tuple[str, str]] = [(f"AGENT FACTUEL", base)]
     for label, _desc in config.RESEARCH_ANGLES:
         queries.append((f"AGENT {label.upper()}",
@@ -640,12 +646,22 @@ async def gather(mission_id: int, question: str,
         queries.append((f"AGENT SOUS-QUESTION {i + 1}", _keywords(sq)))
     for phrase in re.findall(r"[A-ZÀ-Þ][\wà-ÿ'’-]*(?:\s+[A-ZÀ-Þ][\wà-ÿ'’-]*)*",
                              question or ""):
-        phrase = " ".join(phrase.split())
+        phrase = re.sub(r"[\s\"'’«»()\[\],.;:!?…]+$|^[^\wÀ-ÿ]+", "",
+                        " ".join(phrase.split())).strip()
         if len(phrase.split()) >= 2 and phrase.lower() not in \
                 {q.lower() for _, q in queries}:
             queries.append(("AGENT NOM EXACT", f'"{phrase.lower()}"'))
-    queries = [(a, q) for a, q in queries if q]
-    actifs = engines_actifs()
+    vus: set[str] = set()
+    uniques: list[tuple[str, str]] = []
+    for agent, q in queries:
+        cle = (agent, q.lower())
+        if not q or cle in vus:
+            continue
+        vus.add(cle)
+        uniques.append((agent, q))
+    queries = uniques
+    actifs = [e for e in engines_actifs()
+              if e in set(config.moteurs_pour(question))]
     domain = _domain_words(question, *sous)
     base_words = set(_keywords(question).lower().split())
     providers = [k for k in search_keys_actifs()

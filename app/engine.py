@@ -124,20 +124,28 @@ async def _reformulate(mission_id: int) -> dict:
     return sous
 
 
-CREATION_TYPES = ("roman", "polar", "nouvelle", "conte", "fiction", "récit",
-                  "scénario", "poème", "poésie", "théâtre", "thriller")
+CREATION_TYPES = config.FICTION_WORDS
+
+
+def _contrat_txt(mission_id: int) -> str:
+    """Le contrat de livrable, en texte injectable dans les prompts de
+    réécriture : « je veux un X » reste verrouillé pendant les relectures."""
+    contrat = master.view(mission_id).get("contrat") or {}
+    return master._contrat_text(contrat)
 
 
 def _is_creation(mview: dict, workflow: str) -> bool:
     """La mission produit-elle une ŒUVRE (fiction, grande forme narrative)
-    plutôt qu'un article ? Le pipeline s'adapte : prompts d'écriture, comité
-    de lecture littéraire, assemblage d'œuvre — plus de grille d'article."""
+    plutôt qu'un document ? Le contrat de livrable décide — plus le
+    workflow seul : un roman exige longform, mais longform ne fait pas
+    d'une demande de document une œuvre."""
     if workflow == "code":
         return False
-    if workflow == "longform":
+    contrat = mview.get("contrat") or {}
+    if contrat.get("kind") == "oeuvre":
         return True
-    return any(t in (mview.get("type_contenu") or "").lower()
-               for t in CREATION_TYPES)
+    type_contenu = (mview.get("type_contenu") or "").lower()
+    return any(t in type_contenu for t in CREATION_TYPES)
 
 
 async def _produce_one(mission_id: int, part: dict, agent: dict,
@@ -165,6 +173,7 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
             question=question,
             context=camp["context"] or "(aucun)",
             type_contenu=mview.get("type_contenu", "article de fond"),
+            contrat=_contrat_txt(mission_id),
             public=mview.get("public", "lecteur curieux"),
             strategie=mview.get("strategie", ""),
             prefs=prefs, docs=docs, sources=sources_txt,
@@ -212,6 +221,7 @@ async def _contradictoire(mission_id: int, part: dict, agent: dict,
             name=agent["name"], domain=agent["domain"],
             title=part["title"], moyenne="—",
             consignes=f"{consigne} — contradiction : {raw[:400]}",
+            contrat=_contrat_txt(mission_id),
             texte=part["content"] or "", min_words=config.MIN_WORDS,
             style=config.STYLE_LINE)}],
         max_tokens=2600, temperature=0.8)
@@ -330,6 +340,7 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
                 consignes=(f"{instruction} — " if instruction else "")
                 + f"{consignes} — change d'approche, pense différemment, "
                 "cherche l'angle qui rend le texte réellement bon",
+                contrat=_contrat_txt(mission_id),
                 texte=content, min_words=config.MIN_WORDS,
                 style=config.STYLE_LINE)}],
             max_tokens=2600, temperature=0.85)
@@ -1051,10 +1062,13 @@ async def _rewrite_part(mission_id: int, part: dict, agent: dict,
     docs = "\n".join(f"- [{d['kind']}] {d['title']} ({d['url']}\n  {d['body'][:1400]}"
                      for d in docs_rows) or \
         "(aucune documentation complémentaire)"
+    contrat = master.view(mission_id).get("contrat") or {}
     content = await _llm_long(mission_id, agent["name"], [
         {"role": "system", "content": agents.get("REECRITURE").format(
             name=agent["name"], domain=agent["domain"],
             instruction=instruction[:600],
+            contrat=master._contrat_text(contrat),
+            contrat_type=contrat.get("type") or "document de fond",
             title=part["title"], section_type=part["section_type"],
             texte=part["content"] or "", docs=docs,
             min_words=int(_options(mission_id).get("min_words", config.MIN_WORDS)),
@@ -1074,22 +1088,37 @@ async def _rewrite_part(mission_id: int, part: dict, agent: dict,
 
 async def _rewrite_all_impl(mission_id: int, instruction: str) -> None:
     """Réécriture complète demandée par l'utilisateur depuis l'article :
-    recherche complémentaire ciblée par l'instruction, puis chaque section
-    est réécrite en parallèle, puis l'article est réassemblé."""
+    l'INSTRUCTION est un contrat de FORMAT (pas une sous-question) ; une
+    recherche complémentaire ne part que si elle demande du contenu
+    supplémentaire (« ajoute des recherches sur X »), jamais sur les mots
+    de l'instruction elle-même. Puis chaque section est réécrite en
+    parallèle, puis l'article est réassemblé."""
     _set(mission_id, status="running", phase="réécriture complète")
     log_event(mission_id, "BIGONE",
               f"Réécriture complète demandée : « {instruction[:160]} »", "info")
     camp = _camp(mission_id)
     question = camp["question_claire"] or camp["question"]
     conn = db()
-    try:
-        n = await research.gather(mission_id, question, [instruction])
+    sujet_recherche = ""
+    match = re.search(
+        r"(?:ajoute|fais|lance|recherche|documente)[^.:!?]*recherches?\s+sur\s+"
+        r"(.{4,120})", instruction, re.I)
+    if match:
+        sujet_recherche = match.group(1).strip(" .!?")
+    if sujet_recherche:
+        try:
+            n = await research.gather(mission_id, sujet_recherche, [])
+            log_event(mission_id, "RECHERCHE",
+                      f"{n} document(s) complémentaire(s) : « "
+                      f"{sujet_recherche[:120]} »")
+        except Exception as exc:  # noqa: BLE001 — non bloquant
+            log_event(mission_id, "RECHERCHE",
+                      f"Recherche complémentaire échouée (non bloquant) : "
+                      f"{str(exc)[:120]}", "warn")
+    else:
         log_event(mission_id, "RECHERCHE",
-                  f"{n} document(s) complémentaire(s) pour la réécriture")
-    except Exception as exc:  # noqa: BLE001 — la réécriture ne bloque pas là-dessus
-        log_event(mission_id, "RECHERCHE",
-                  f"Recherche complémentaire échouée (non bloquant) : "
-                  f"{str(exc)[:120]}", "warn")
+                  "Instruction de format : aucune recherche relancée "
+                  "(l'instruction ne demande pas de contenu nouveau)", "info")
     prefs = _prefs(mission_id, qcm.prefs_view(mission_id))
     mview = master.view(mission_id)
     parts = [dict(r) for r in conn.execute(
