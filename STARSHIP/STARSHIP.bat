@@ -1,10 +1,13 @@
 @echo off
 setlocal
-title STARSHIP - installation et lancement
+title STARSHIP - comite multi-agents et film cinematique
+cd /d "%~dp0"
+
 echo.
 echo  ============================================
 echo   STARSHIP - comite multi-agents en direct
-echo   installation automatique (Windows 10/11)
+echo   installation et lancement (Windows 10/11)
+echo   Tout s'installe DANS CE DOSSIER : %~dp0
 echo  ============================================
 echo.
 
@@ -25,49 +28,72 @@ if errorlevel 1 (
   pause & exit /b 1
 )
 
-set "DEST=%~dp0STARSHIP"
-if not exist "%DEST%" mkdir "%DEST%"
-cd /d "%DEST%"
-echo [*] Telechargement de STARSHIP depuis GitHub...
+REM ---- Installation DIRECTEMENT dans le dossier du .BAT ----
+REM Le code (server\, web\), l'environnement (.venv\), tes images (media\)
+REM et tes cles (cles.json) vivent tous ici, a cote du .bat.
+echo [*] Dossier d'installation : %CD%
+
+echo [*] Telechargement de la derniere version depuis GitHub...
 curl -L -sS -o bigone.zip https://github.com/LaurentVoanhcool/bigone/archive/refs/heads/main.zip
-if errorlevel 1 (
-  echo [X] Telechargement impossible : verifie ta connexion Internet.
-  pause & exit /b 1
-)
+if errorlevel 1 goto :horsligne
+
 echo [*] Extraction...
 if exist "bigone-main" rmdir /s /q "bigone-main"
-tar -xf bigone.zip
-if errorlevel 1 (
-  echo [X] Extraction impossible.
-  pause & exit /b 1
+tar -xf bigone.zip 2>nul
+if not exist "bigone-main\STARSHIP\server\main.py" (
+  echo [!] Archive incomplete : nouvel essai de telechargement...
+  curl -L -sS -o bigone.zip https://github.com/LaurentVoanhcool/bigone/archive/refs/heads/main.zip
+  if exist "bigone-main" rmdir /s /q "bigone-main"
+  tar -xf bigone.zip 2>nul
 )
-if exist "bigone-main\STARSHIP" (cd "bigone-main\STARSHIP") else (cd STARSHIP 2>nul)
-if not exist "server\main.py" (
-  echo [X] Dossier STARSHIP introuvable dans l'archive.
-  pause & exit /b 1
-)
+if not exist "bigone-main\STARSHIP\server\main.py" goto :horsligne
 
-echo [*] Environnement Python isole...
+REM ---- Mise a jour du code SANS toucher a .venv, media et cles.json ----
+echo [*] Mise a jour du code (ton venv, tes images et tes cles sont conserves)...
+xcopy /e /i /y "bigone-main\STARSHIP\server" "server" >nul
+xcopy /e /i /y "bigone-main\STARSHIP\web" "web" >nul
+copy /y "bigone-main\STARSHIP\requirements.txt" "requirements.txt" >nul
+if exist "bigone-main\STARSHIP\cles.exemple.json" copy /y "bigone-main\STARSHIP\cles.exemple.json" "cles.exemple.json" >nul
+if exist "bigone-main\STARSHIP\README.md" copy /y "bigone-main\STARSHIP\README.md" "README.md" >nul
+rmdir /s /q "bigone-main"
+del /q bigone.zip >nul 2>nul
+goto :venv
+
+:horsligne
+if exist "server\main.py" (
+  echo [!] Pas d'Internet ou archive indisponible : relance avec la version deja installee.
+  goto :venv
+)
+echo [X] Telechargement impossible et aucune installation existante : verifie ta connexion.
+pause & exit /b 1
+
+:venv
+if not exist "server\main.py" (
+  echo [X] server\main.py absent de ce dossier : relance avec Internet.
+  pause & exit /b 1
+)
+echo [*] Environnement Python isole (.venv dans ce dossier)...
 if not exist ".venv" python -m venv .venv
 ".venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
-echo [*] Installation des dependances (FastAPI, uvicorn, httpx)...
+echo [*] Verification des dependances (FastAPI, uvicorn, httpx)...
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
 if errorlevel 1 (
-  echo [X] Echec de l'installation des dependances.
-  pause & exit /b 1
+  ".venv\Scripts\python.exe" -c "import fastapi, uvicorn, httpx" >nul 2>nul
+  if errorlevel 1 (
+    echo [X] Echec de l'installation des dependances.
+    pause & exit /b 1
+  )
+  echo [!] Dependances deja presentes : on continue hors ligne.
 )
 
-REM ---- Cles API (optionnel) : format "label|rpm|cle", separees par des virgules
-REM set STARTRECK_API_KEYS=cle-1|60|sk-xxxx,cle-2|120|sk-yyyy
-REM Sans cle : STARTRECK refuse de lancer une mission et te dit quoi remplir.
-REM Le plus simple : colle tes cles DIRECTEMENT dans le HUD (champ "Cles API",
+REM ---- Cles API : colle-les directement dans le HUD (champ "Cles API",
 REM bouton ARMER LA FLOTTE) - armement a chaud + sauvegarde auto dans
-REM PROFILE\STARTRECK\cles.json (hors du dossier extrait : survit aux mises a
-REM jour du .bat, tout comme l'archive des missions).
+REM PROFILE\STARTRECK\cles.json. Ou remplis cles.json ici.
 
 echo.
 echo  ============================================
 echo   STARSHIP pret : http://127.0.0.1:7891
+echo   Installation : %CD%
 echo   Ferme cette fenetre pour arreter.
 echo  ============================================
 echo.
