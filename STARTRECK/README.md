@@ -1,11 +1,9 @@
-# STARTRECK — le comité multi-agents en direct
+# STARTRECK — le comité multi-agents en direct (version réelle)
 
-L'expérience : tu écris un ordre de mission, et tu **vois et entends** l'IA
-travailler — flotte de clés API synchronisée par le maître, recherche
-multi-moteurs en parallèle, experts qui écrivent chacun leur section,
-comité de lecture, livrable final avec **graphiques réels** (compteurs de
-recherche, mots par section), le tout animé sur un **tableau de bord
-futuriste** avec narration **texte → voix**.
+Pas de mode démo : STARTRECK tourne **uniquement en production réelle** sur
+ton endpoint Agnes AI (`apihub.agnes-ai.com/v1`) — texte `agnes-3.0-flash`
+(repli `agnes-2.5-flash`) et images `agnes-image-2.5-flash` (b64,
+`/images/generations`).
 
 ## Installation (Windows) — un seul fichier
 
@@ -16,29 +14,49 @@ Télécharge **[STARTRECK.bat](STARTRECK.bat)**, double-clique. C'est tout :
 3. crée un environnement Python isolé et installe les dépendances ;
 4. ouvre le tableau de bord sur **http://127.0.0.1:7890**.
 
-## Les clés API — la flotte
+## Armer la flotte (3 façons)
 
-Sans clé, STARTRECK démarre en **MODE DÉMO** : tout le tableau de bord
-fonctionne (agents, flux, TTS, graphiques) avec un contenu simulé.
-
-Pour la production réelle, deux façons d'armer la flotte :
-
-- fichier `cles.json` (copie `cles.exemple.json`) — format `label|rpm|clé` :
+1. **Automatique** : si BIGONE est installé avec ses clés (`data/bigone.db`),
+   STARTRECK **les importe tout seul** au démarrage — rien à retaper.
+2. Fichier `cles.json` (copie `cles.exemple.json`) — format `label|rpm|clé` :
 
 ```json
-{ "cles": ["flotte-a|60|sk-...", "flotte-b|120|sk-..."] }
+{ "cles": ["flotte-a|60|ta-cle-agnes", "flotte-b|120|ta-deuxieme-cle"] }
 ```
 
-- ou variable d'environnement (décommente la ligne dans le .bat) :
+3. Variable d'environnement (décommente la ligne dans le .bat) :
 
 ```
-set STARTRECK_API_KEYS=flotte-a|60|sk-xxx,flotte-b|120|sk-yyy
+set STARTRECK_API_KEYS=flotte-a|60|cle-1,flotte-b|120|cle-2
 ```
 
-Chaque clé garde **son RPM propre** (bucket glissant), son parallélisme,
-son circuit breaker ; le maître distribue chaque appel à la clé la plus
-libre — plus tu ajoutes de clés, plus la mission va vite, sans jamais
-dépasser un seul RPM déclaré.
+Chaque clé garde **son RPM propre** (bucket glissant), son parallélisme
+(2 appels simultanés par clé par défaut), son circuit breaker avec
+quarantaine ; un quota image séparé (`6 img/min/clé`). Le maître distribue
+chaque appel à la clé la plus libre — plus tu ajoutes de clés, plus la
+mission va vite, sans jamais dépasser un seul RPM déclaré.
+
+## Le workflow d'une mission
+
+1. **Contrat** — le livrable est détecté sur ta formulation et verrouillé
+   (« je veux un texte stratégique avec agenda » → manuel opérationnel daté,
+   jamais un roman) ;
+2. **Plan** — le maître compose sections et experts (JSON, réparé si
+   tronqué) ;
+3. **Recherche** — 6 moteurs libres en parallèle (DuckDuckGo, Wikipédia
+   FR/EN, GNews, OpenAlex, Archive), compteurs streamés au HUD en direct ;
+4. **Production** — les experts écrivent leurs sections **en parallèle**,
+   résumé glissant pour la continuité, reprise automatique des réponses
+   tronquées ;
+5. **Comité** — chaque section notée ; sous 6,5/10, **réécriture imposée** ;
+6. **Illustration** — couverture + illustrations de sections générées par
+   Agnes en parallèle (garde-fou anti-nudité gravé dans le code) ;
+7. **Assemblage** — éditeur (chapo + conclusion), livrable affiché dans le
+   HUD avec ses images et **deux graphiques réels** (documents par moteur,
+   mots par section).
+
+Chaque action est parlée à l'utilisateur (txt2voice fr-FR) et streamée en
+SSE : anneaux d'agents qui pulsent, radar de recherche, jauges de flotte.
 
 ## Architecture
 
@@ -48,31 +66,23 @@ STARTRECK/
   requirements.txt       FastAPI, uvicorn, httpx
   cles.exemple.json      modèle de flotte de clés
   server/
-    main.py              HUD + SSE temps réel + API missions
-    maitre.py            orchestrateur : contrat → plan → recherche →
-                         production parallèle → comité → assemblage
-    fleet.py             flotte de clés (RPM par clé, round-robin, quarantaine)
-    leecher.py           recherche multi-moteurs parallèle (6 moteurs libres)
+    main.py              HUD + SSE + API missions + /media (images)
+    maitre.py            orchestrateur (contrat → plan → recherche →
+                         production → comité → images → assemblage)
+    fleet.py             flotte Agnes (RPM par clé, round-robin, quarantaine,
+                         reprise de troncature, /images/generations)
+    leecher.py           recherche multi-moteurs parallèle
     agents.py            prompts (contrat de livrable verrouillé)
   web/
     index.html           le tableau de bord
-    hud.css / hud.js     néons, anneaux d'agents, flux SSE, Chart.js,
-                         narration Web Speech (fr-FR)
+    hud.css / hud.js     néons, anneaux d'agents, SSE, Chart.js, voix
 ```
-
-## Le contrat de livrable
-
-« Je veux un X » reçoit X — un texte stratégique → un manuel opérationnel
-daté, un article de presse → un article, un code → du code, un roman → un
-roman. Le livrable est détecté sur ta formulation, verrouillé dans chaque
-prompt, et impossible à dévier : pas de roman déguisé dans une demande de
-stratégie.
 
 ## API
 
 | Route | Rôle |
 |---|---|
-| `POST /api/mission` | `{ "question": "…" }` — lance une mission |
-| `GET /api/events` | flux SSE de tous les événements (agents, recherche, TTS, livrable) |
-| `GET /api/flotte` | état live des clés (RPM, en vol, quarantaine) |
-| `GET /api/mission/{id}` | état complet d'une mission + livrable |
+| `POST /api/mission` | `{ "question": "…" }` — lance une mission (refus 503 si flotte non armée) |
+| `GET /api/events` | flux SSE (agents, recherche, notes, images, TTS, livrable) |
+| `GET /api/flotte` | état live des clés (RPM, en vol, images, quarantaine) |
+| `GET /api/mission/{id}` | état complet + livrable + images |

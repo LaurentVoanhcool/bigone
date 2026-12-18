@@ -64,9 +64,24 @@ le lecteur exécute ou retient). Aucun récit de processus. Réponds UNIQUEMENT
 en JSON brut :
 {{"titre": "…", "chapo": "…", "conclusion": "…"}}"""
 
-DEMO_SECTIONS = [
-    ("Le diagnostic : la situation, les chiffres, les faits",
-     "Analyste"),
+REECRITURE = """Tu es {domaine}, expert du comité STARTRECK. Le comité de
+lecture a noté ta section « {titre} » en dessous du seuil et exige une
+réécriture.
+LIVRABLE VERROUILLÉ : {contrat} — la section reste un MORCEAU de ce
+livrable exact ; si le livrable est un document utilitaire : listes,
+étapes numérotées, gras sur les points clés, actions datées (qui/quoi/
+quand). Aucun personnage fictif.
+Note du comité : {note}
+Section actuelle :
+---
+{texte}
+---
+Réécris la section complète, même exigence de qualité, {min_mots} mots
+minimum, texte seul, sans titre ni signature. N'invente aucun fait absent
+du texte actuel ou de connaissances certaines et vérifiables."""
+
+PLAN_SECOURS = [
+    ("Le diagnostic : la situation, les chiffres, les faits", "Analyste"),
     ("La stratégie : les piliers et les messages", "Stratège"),
     ("Le dispositif : l'organisation et les outils", "Stratège"),
     ("L'agenda : le calendrier daté du lancement au jour J", "Logisticien"),
