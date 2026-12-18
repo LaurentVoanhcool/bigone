@@ -58,14 +58,29 @@ mission va vite, sans jamais dépasser un seul RPM déclaré.
    résumé glissant pour la continuité, reprise automatique des réponses
    tronquées ;
 5. **Comité** — chaque section notée ; sous 6,5/10, **réécriture imposée** ;
-6. **Illustration** — couverture + illustrations de sections générées par
-   Agnes en parallèle (garde-fou anti-nudité gravé dans le code) ;
+6. **Illustration** — couverture + **une image par section** (jusqu'à 10)
+   générées par Agnes en parallèle et **insérées dans l'article**
+   (garde-fou anti-nudité gravé dans le code) ;
 7. **Assemblage** — éditeur (chapo + conclusion), livrable affiché dans le
    HUD avec ses images et **deux graphiques réels** (documents par moteur,
-   mots par section).
+   mots par section), **manifest d'animation** (diaporama 2 voix) et
+   **archivage** de la mission.
 
-Chaque action est parlée à l'utilisateur (txt2voice fr-FR) et streamée en
-SSE : anneaux d'agents qui pulsent, radar de recherche, jauges de flotte.
+Chaque action est parlée à l'utilisateur (**deux voix** : le maître d'une,
+chaque expert de l'autre) et les répliques sont **ancrées dans le contexte
+réel** — nombre de documents trouvés, titres des sources, scores du comité,
+scènes générées — jamais de phrases pré-enregistrées. Le flux streamé en
+SSE anime le HUD : anneaux d'agents, radar de recherche, jauges de flotte.
+
+## Archive et animation
+
+- **Archive des missions** : chaque mission (même échouée) est archivée dans
+  `PROFILE\STARTRECK\missions.json` — listée dans le HUD, **consultable**,
+  **modifiable** (✏️), **relançable** (🔄) et **supprimable** (🗑).
+- **Animation** : quand le livrable est prêt, le bouton
+  **▶ ANIMER LE LIVRABLE** ouvre le diaporama — le vrai contenu découpé en
+  scènes (~35 mots), chaque scène portée par la voix du maître ou de
+  l'expert qui l'a écrite, habillée par l'image Agnes de la section.
 
 ## Architecture
 
@@ -94,4 +109,10 @@ STARTRECK/
 | `POST /api/mission` | `{ "question": "…" }` — lance une mission (refus 503 si flotte non armée) |
 | `GET /api/events` | flux SSE (agents, recherche, notes, images, TTS, livrable) |
 | `GET /api/flotte` | état live des clés (RPM, en vol, images, quarantaine) |
-| `GET /api/mission/{id}` | état complet + livrable + images |
+| `GET /api/mission/{id}` | état complet + livrable + images + manifest d'animation |
+| `POST /api/cles` | `{ "texte": "sk-…\nsk-…" }` — arme la flotte à chaud + sauvegarde |
+| `GET /api/historique` | archive des missions (liste) |
+| `GET /api/historique/{id}` | mission archivée complète (article, manifest) |
+| `PUT /api/historique/{id}` | `{ "question": "…" }` — modifie la question |
+| `DELETE /api/historique/{id}` | supprime la mission de l'archive |
+| `POST /api/historique/{id}/relancer` | relance la mission avec sa question stockée |

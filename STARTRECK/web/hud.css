@@ -102,6 +102,68 @@ textarea#cles:focus { outline: none; border-color: var(--neon);
   border: 1px solid #47e6a8; border-radius: 10px;
 }
 #armer:hover { box-shadow: 0 0 18px rgba(71,230,168,.4); }
+
+/* ————— archive des missions ————— */
+.histo {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 6px; margin: 5px 0; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--bord); font-size: .78rem;
+}
+.histo-q { color: var(--texte); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.histo-actions { display: flex; gap: 2px; flex: none; }
+.histo-actions button {
+  background: none; border: none; cursor: pointer; font-size: .85rem;
+  opacity: .75;
+}
+.histo-actions button:hover { opacity: 1; transform: scale(1.15); }
+
+/* ————— lecteur d'animation ————— */
+#player {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(2, 6, 14, .92); backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center;
+}
+#player.cache { display: none; }
+.player-boite {
+  width: min(880px, 92vw); max-height: 88vh;
+  display: flex; flex-direction: column; gap: 14px;
+}
+#scene-img {
+  height: 44vh; display: flex; align-items: center;
+  justify-content: center; border-radius: 14px;
+  border: 1px solid var(--bord); overflow: hidden;
+  background: rgba(3, 8, 16, .7);
+}
+#scene-img img { max-width: 100%; max-height: 100%;
+  border-radius: 12px; box-shadow: 0 0 40px rgba(79,209,255,.25); }
+#scene-texte {
+  font-size: 1.05rem; line-height: 1.6; color: var(--texte);
+  min-height: 3.2em; padding: 12px 16px; border-radius: 10px;
+  border: 1px solid var(--bord); background: rgba(3, 8, 16, .7);
+}
+.player-barre { height: 4px; border-radius: 2px;
+  background: rgba(79,209,255,.15); overflow: hidden; }
+#player-progression { height: 100%; width: 0;
+  background: linear-gradient(90deg, #4fd1ff, #47e6a8);
+  transition: width .4s; }
+.player-controles {
+  display: flex; align-items: center; gap: 10px; justify-content: center;
+}
+.player-controles button {
+  background: rgba(79,209,255,.15); color: var(--texte);
+  border: 1px solid var(--neon); border-radius: 8px;
+  padding: 6px 14px; cursor: pointer; font-size: 1rem;
+}
+.player-controles button:hover { box-shadow: 0 0 14px rgba(79,209,255,.4); }
+.player-controles span { color: var(--sombre); font-size: .85rem; }
+#animer {
+  width: 100%; margin-top: 12px; padding: 10px; cursor: pointer;
+  background: linear-gradient(90deg, rgba(138,90,240,.3), rgba(79,209,255,.2));
+  color: var(--texte); font-weight: 700; letter-spacing: .18em;
+  border: 1px solid #8a5af0; border-radius: 10px;
+}
+#animer:hover { box-shadow: 0 0 18px rgba(138,90,240,.5); }
 #plan .etape { font-size: .82rem; margin: 6px 0; color: var(--texte); }
 #plan .num { color: var(--neon); font-weight: 700; margin-right: 6px; }
 #plan em { color: var(--sombre); font-size: .75rem; }
