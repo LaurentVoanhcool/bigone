@@ -80,6 +80,44 @@ def _fallback(question: str, context: str, pages: int = 5) -> dict:
     angles = ["les faits établis", "les mécanismes en jeu",
               "les enjeux de fond", "les acteurs et leurs intérêts",
               "les voies de sortie"]
+    contrat = config.deliverable_contract(question)
+    if contrat["kind"] == "document" and contrat["type"] in (
+            "manuel stratégique", "texte stratégique", "agenda opérationnel",
+            "manuel", "étude de marché"):
+        titres = ["Le diagnostic : la situation, les chiffres, les faits",
+                  "La stratégie : les piliers et les messages",
+                  "Le dispositif : l'organisation et les outils",
+                  "L'agenda : le calendrier daté, du lancement au jour J",
+                  "L'exécution : les protocoles et les garde-fous"]
+        return {
+            "maitre": "Directeur de la stratégie en chef",
+            "type_contenu": contrat["type"],
+            "strategie": "un document opérationnel qui répond à la demande, "
+                         "chaque section est un morceau du livrable final",
+            "public": "l'équipe qui doit exécuter la stratégie",
+            "workflow": config.DEFAULT_WORKFLOW,
+            "workflow_raison": "plan de secours : demande de document "
+                               "opérationnel détectée",
+            "agents": [
+                {"name": "Analyste", "domain": domain,
+                 "angle": "les faits et les chiffres qui fondent la stratégie",
+                 "justification": "recrutement de secours"},
+                {"name": "Stratège", "domain": domain,
+                 "angle": "les piliers, les messages et le plan d'action",
+                 "justification": "recrutement de secours"},
+                {"name": "Logisticien", "domain": domain,
+                 "angle": "l'agenda, les protocoles et les garde-fous",
+                 "justification": "recrutement de secours"},
+            ],
+            "plan": [
+                {"n": i + 1, "agent": ["Analyste", "Stratège",
+                                       "Logisticien"][i % 3],
+                 "section_type": "document",
+                 "title": titres[i % len(titres)],
+                 "angle": angles[i % len(angles)]}
+                for i in range(pages)
+            ],
+        }
     return {
         "maitre": "Rédacteur en chef universel",
         "type_contenu": "article de fond",
@@ -108,6 +146,80 @@ def _fallback(question: str, context: str, pages: int = 5) -> dict:
     }
 
 
+def _contrat_text(contrat: dict) -> str:
+    kind, type_, form = contrat.get("kind", "document"), \
+        contrat.get("type", ""), contrat.get("formulation", "")
+    return (f"le livrable à PRODUIRE est un {type_ or 'document de fond'} "
+            f"({kind}) — exigé par la formulation de l'utilisateur "
+            f"« {form} »" if form else
+            f"le livrable par défaut est un {type_ or 'document de fond'} "
+            f"({kind})")
+
+
+def _coherence(data: dict, contrat: dict) -> str | None:
+    """Le plan du maître respecte-t-il le CONTRAT de livrable ? Retourne la
+    raison de l'incohérence, ou None. « Je veux un X » produit X — toujours."""
+    kind = contrat.get("kind", "document")
+    wf = data.get("workflow") or ""
+    type_contenu = (data.get("type_contenu") or "").lower()
+    fiction = any(m in type_contenu for m in config.FICTION_WORDS)
+    if kind == "code":
+        if wf != "code":
+            return "la demande demande du code : workflow « code » obligatoire"
+        return None
+    if kind == "oeuvre":
+        if wf != "longform" and not fiction:
+            return (f"la demande demande une ŒUVRE ({contrat.get('type')}) : "
+                    "workflow « longform » obligatoire")
+        return None
+    if wf == "longform" or fiction:
+        return (f"la demande est un DOCUMENT ({contrat.get('type')}, exigé "
+                "par sa formulation) : ni workflow « longform », ni type "
+                "narratif/fictionnel — pas de roman déguisé")
+    return None
+
+
+async def _repare_coherence(mission_id: int, data: dict, contrat: dict,
+                            raison: str, llm) -> dict | None:
+    try:
+        raw = await llm(mission_id, "IA MAÎTRE", [
+            {"role": "system",
+             "content": "Tu répares un plan. Il est invalide pour la raison "
+             "suivante : " + raison + "\nCONTRAT : " + _contrat_text(contrat)
+             + "\nPlan fautif : <<<" + json.dumps(data, ensure_ascii=False)
+             + ">>>\nRenvoie le plan CORRIGÉ au même format JSON : le même "
+             "type de livrable, un workflow cohérent, et si le contrat est "
+             "un DOCUMENT, des agents VRAIS EXPERTS MÉTIERS (pas de "
+             "personnages de fiction) et des sections qui sont des "
+             "MORCEAUX DU LIVRABLE (jamais des scènes ni un récit). "
+             "JSON brut uniquement, aucun texte autour."}],
+            max_tokens=2400, temperature=0.3, strong=True)
+        repaired = extract_json(raw)
+        if _plan_valide(repaired) and not _coherence(repaired, contrat):
+            return repaired
+    except Exception:  # noqa: BLE001 — le forcage code prend le relais
+        pass
+    return None
+
+
+def _force_contrat(data: dict, contrat: dict) -> dict:
+    kind = contrat.get("kind", "document")
+    if kind == "code":
+        data["workflow"] = "code"
+    elif kind == "oeuvre":
+        data["workflow"] = "longform"
+        if not any(m in (data.get("type_contenu") or "").lower()
+                   for m in config.FICTION_WORDS):
+            data["type_contenu"] = contrat.get("type") or "œuvre"
+    else:
+        if data.get("workflow") == "longform" or \
+                any(m in (data.get("type_contenu") or "").lower()
+                    for m in config.FICTION_WORDS):
+            data["workflow"] = config.DEFAULT_WORKFLOW
+        data["type_contenu"] = contrat.get("type") or "article de fond"
+    return data
+
+
 def _plan_valide(data) -> bool:
     return isinstance(data, dict) and bool(data.get("agents")) \
         and bool(data.get("plan"))
@@ -130,12 +242,15 @@ async def plan(mission_id: int, llm) -> dict:
     conn.execute("UPDATE missions SET options = ? WHERE id = ?",
                  (json.dumps(options, ensure_ascii=False), mission_id))
     conn.commit()
+    contrat = config.deliverable_contract(question)
+    consigne_maitre = agents.get("MAITRE").format(
+        question=question, context=camp["context"] or "(aucun)",
+        min_agents=3, max_agents=config.MAX_AGENTS,
+        workflows=_workflows_text(), n_sections=pages,
+        sections=", ".join(config.SECTION_ORDER),
+        contrat=_contrat_text(contrat))
     raw = await llm(mission_id, "IA MAÎTRE", [
-        {"role": "system", "content": agents.get("MAITRE").format(
-            question=question, context=camp["context"] or "(aucun)",
-            min_agents=3, max_agents=config.MAX_AGENTS,
-            workflows=_workflows_text(), n_sections=pages,
-            sections=", ".join(config.SECTION_ORDER))}],
+        {"role": "system", "content": consigne_maitre}],
         max_tokens=2400, temperature=0.6, strong=True)
     data = extract_json(raw)
     if not _plan_valide(data):
@@ -150,7 +265,7 @@ async def plan(mission_id: int, llm) -> dict:
                  "valide, sans aucun texte autour : <<<" + raw + ">>>"}],
                 max_tokens=2400, temperature=0.2, strong=True)
             data = extract_json(repaired)
-        except Exception:  # noqa: BLE001 — le fallback prend le relais
+        except Exception:  # noqa: BLE001 — la tentative suivante prend le relais
             data = None
     if not _plan_valide(data):
         log_event(mission_id, "IA MAÎTRE",
@@ -159,11 +274,7 @@ async def plan(mission_id: int, llm) -> dict:
         try:
             raw2 = await llm(mission_id, "IA MAÎTRE", [
                 {"role": "system",
-                 "content": agents.get("MAITRE").format(
-                    question=question, context=camp["context"] or "(aucun)",
-                    min_agents=3, max_agents=config.MAX_AGENTS,
-                    workflows=_workflows_text(), n_sections=pages,
-                    sections=", ".join(config.SECTION_ORDER))
+                 "content": consigne_maitre
                  + "\nRAPPEL ABSOLU : ta réponse doit être UNIQUEMENT le JSON "
                  "brut, sans aucun texte avant ni après."}],
                 max_tokens=2400, temperature=0.4, strong=True)
@@ -173,9 +284,20 @@ async def plan(mission_id: int, llm) -> dict:
     if not _plan_valide(data):
         log_event(mission_id, "IA MAÎTRE",
                   "Réponse inexploitable (3 tentatives) : plan de secours "
-                  f"rule-based (intention détectée : "
-                  f"{config.detect_intent(question)})", "warn")
+                  f"rule-based (contrat : {_contrat_text(contrat)})", "warn")
         data = _fallback(question, camp["context"], pages)
+    raison = _coherence(data, contrat)
+    if raison:
+        log_event(mission_id, "IA MAÎTRE",
+                  f"Plan incohérent avec le contrat : {raison} → "
+                  "réparation imposée", "warn")
+        repare = await _repare_coherence(mission_id, data, contrat,
+                                         raison, llm)
+        data = repare or _force_contrat(data, contrat)
+        log_event(mission_id, "IA MAÎTRE",
+                  "Plan aligné sur le contrat : "
+                  f"{_contrat_text(contrat)} — workflow "
+                  f"« {data.get('workflow')} »", "ok")
     workflow = data.get("workflow") if data.get("workflow") in config.WORKFLOWS \
         else config.DEFAULT_WORKFLOW
     n_agents = 0
@@ -212,7 +334,8 @@ async def plan(mission_id: int, llm) -> dict:
     conn.execute(
         "UPDATE missions SET master_json = ?, workflow = ?, phase = 'production'"
         " WHERE id = ?",
-        (json.dumps(data, ensure_ascii=False), workflow, mission_id))
+        (json.dumps(dict(data, contrat=contrat), ensure_ascii=False),
+         workflow, mission_id))
     conn.commit()
     log_event(mission_id, "IA MAÎTRE",
               f"Dispositif installé : {n_agents} agents, {n_parts} sections, "

@@ -11,6 +11,18 @@ définir toi-même tout le dispositif à partir de CETTE question précise.
 Question : « {question} »
 Contexte libre fourni par l'utilisateur : {context}
 
+LIVRABLE VERROUILLÉ (détecté sur la formulation exacte de la demande) :
+{contrat}.
+Ce contrat est NON NÉGOCIABLE : le type de contenu et le workflow que tu
+choisis doivent PRODUIRE exactement ce livrable. « Je veux un X » reçoit X
+— une chanson → une chanson, un code → un code, un manuel → un manuel, un
+roman → un roman. Si le contrat est un DOCUMENT (article, dossier, manuel,
+stratégie, agenda, étude, rapport…), INTERDICTION ABSOLUE de fiction : pas
+de workflow « longform », pas de roman, pas de personnages inventés, pas de
+scènes romanesques — les agents sont de VRAIS experts métiers et le plan
+découpe le document demandé. Si le contrat est une ŒUVRE, le pipeline
+longform et l'écriture créative sont obligatoires.
+
 1. PROFIL DU MAÎTRE : choisis ton propre rôle (ex. rédacteur en chef d'une revue
    de physique, médiateur scientifique, avocat, agronome…).
 2. AGENTS : recrute entre {min_agents} et {max_agents} VRAIS experts du domaine
@@ -63,6 +75,11 @@ Ton angle, unique dans le comité : {angle}
 
 Question générale (reformulée) : « {question} »
 Type de contenu : {type_contenu} — Public : {public}
+LIVRABLE VERROUILLÉ : {contrat} — ta section est un MORCEAU de ce livrable ;
+le lecteur doit obtenir la chose demandée en lisant les sections bout à bout.
+Si le livrable est un DOCUMENT : interdiction ABSOLUE de fiction, de
+personnages inventés et de scènes romanesques — des faits, des chiffres, des
+mécanismes et des actions datées, rien d'autre.
 Stratégie du comité : {strategie}
 Préférences de l'utilisateur (QCM) : {prefs}
 
@@ -220,6 +237,16 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
 REWRITE = """Tu es {name}, {domain}. Le comité de lecture a noté ta section
 « {title} » {moyenne}/10 et demande une réécriture.
 Consignes du comité : {consignes}
+LIVRABLE VERROUILLÉ : {contrat} — la section réécrite est un MORCEAU de ce
+livrable exact. Si l'utilisateur a demandé un FORMAT PRÉCIS (manuel,
+stratégie, agenda, étude, code…), ce format s'applique SANS EXCEPTION à
+toute la section, quelle que soit sa forme précédente.
+RÈGLE DE PURGE : si la section actuelle raconte une histoire ou met en scène
+des personnages fictifs (noms inventés, scènes romanesques, dialogues
+dramatisés) alors que le livrable est un DOCUMENT, TU PURGES : aucun
+personnage inventé ne survit, aucune scène ne reste ; les faits, les
+chiffres, les mécanismes et les actions datées qu'ils portaient sont
+repris en langage direct, opérationnel.
 Texte actuel :
 ---
 {texte}
@@ -295,10 +322,23 @@ Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un 
 
 
 REECRITURE = """Tu es {name}, {domain}, membre du comité UNIVERSAL.
-L'utilisateur a lu l'article complet et demande une réécriture avec cette
+L'utilisateur a lu le document complet et demande une réécriture avec cette
 consigne LIBRE, à appliquer À LA LETTRE :
 
 « {instruction} »
+
+LIVRABLE VERROUILLÉ : {contrat} — le document réécrit reste un {contrat_type}.
+Si la consigne impose un FORMAT PRÉCIS (manuel, stratégie, agenda, étude,
+code…), ce format s'applique SANS EXCEPTION à toute la section, quelle que
+soit sa forme précédente.
+
+RÈGLE DE PURGE : si la section actuelle raconte une histoire ou met en scène
+des personnages fictifs (noms inventés, scènes romanesques, dialogues
+dramatisés) alors que le livrable est un DOCUMENT, TU PURGES : aucun
+personnage inventé ne survit, aucune scène ne reste ; les faits, les
+chiffres, les mécanismes et les actions datées qu'ils portaient sont repris
+en langage direct, opérationnel — des listes, des étapes, du gras sur les
+points clés pour un livrable utilitaire.
 
 Section actuelle « {title} » (rubrique {section_type}) :
 ---
@@ -308,7 +348,7 @@ Section actuelle « {title} » (rubrique {section_type}) :
 Documentation complémentaire trouvée pour cette réécriture :
 {docs}
 
-Contexte : les autres sections de l'article sont réécrites en parallèle avec
+Contexte : les autres sections du document sont réécrites en parallèle avec
 la même consigne — reste cohérent avec le ton général qu'elle implique.
 
 Règles :
@@ -317,7 +357,9 @@ Règles :
   ci-dessus et cite les faits qu'elle contient ; n'invente jamais un fait
   absent de la documentation et du texte actuel.
 - Si elle impose un style (romancier, essayiste, journaliste, poète…),
-  transpose le style en conservant les faits avérés.
+  transpose le style en conservant les faits avérés — mais le LIVRABLE
+  VERROUILLÉ reste la vérité du genre : une demande de document ne devient
+  jamais un roman parce qu'un style littéraire est cité.
 - Si elle demande de raccourcir ou restructurer, obéis sans perdre l'essentiel.
 - {min_words} mots en temps normal, texte seul, sans titre ni signature."""
 
@@ -438,6 +480,17 @@ La couverture doit évoquer les thèmes TIME : enjeu de société, puissance,
 temps long, figure humaine face au monde. Style visuel : gravure/magazine
 prestige, dramaturgie, lisibilité.
 
+RÈGLES DE LA COUVERTURE (l'image générée doit être PLEINE) :
+- L'image montre UN ÉLÉMENT CONCRET ET RECONNAISSABLE DE LA QUESTION — un
+  objet, un lieu, un acteur, un symbole du sujet — pas une allusion abstraite.
+- COMPOSITION PLEINE : le sujet occupe le cadre, pas de vide central, pas de
+  figure perdue dans un néant, pas de cadre décoratif à moitié vide.
+- Les noms propres éventuels sont orthographiés EXACTEMENT (ex. Mélenchon,
+  pas « Melchon ») dans le champ qui les mentionne — et l'image reste sans
+  texte : « no text in the image » figure toujours dans le prompt.
+- Le prompt_couverture est en anglais, décrit la scène, le premier plan,
+  l'arrière-plan et la lumière.
+
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"angle_time": "comment TIME traite cette question, 2 phrases",
   "artiste": "nom de l'artiste", "raison": "pourquoi cet artiste",
@@ -465,8 +518,11 @@ Durée cible : {minutes} minutes — environ {n_scenes} scènes de dialogue.
 CONSTRUIS L'ARC DE L'ÉMISSION en mouvements numérotés (4 à 7 mouvements),
 comme un bon podcast de fond qui fait DÉCOUVRIR le document à ses
 auditeurs (esprit NotebookLM) :
-- ouverture : l'accroche qui saisit — le fait, le chiffre ou la phrase de
-  l'article la plus frappante, annoncée comme une promesse à l'auditeur ;
+- ouverture OBLIGATOIRE : les deux animateurs accueillent et PRÉSENTENT LE
+  SUJET comme un vrai podcast (façon NotebookLM) : de quoi parle-t-on,
+  que couvre le document, ce que l'auditeur va en retirer — avant toute
+  entrée dans le détail ; puis l'accroche qui saisit — le fait, le chiffre
+  ou la phrase de l'article la plus frappante ;
 - parcours : les mouvements suivent la LOGIQUE DU DOCUMENT (ses parties,
   ses idées dans leur ordre utile), pas une dispute philosophique : chaque
   mouvement = un pan du document que les animateurs font découvrir ;
@@ -525,6 +581,9 @@ ou clairement reformulé et commenté. Interdiction absolue d'une
 conversation abstraite qui flotterait au-dessus du sujet : si une scène
 pourrait s'écrire sans cet article précis, elle est fausse et sera rejetée.
 Les animateurs font AVANCER la découverte du document pour l'auditeur.
+Si le lot commence à la scène 1 : elle PRÉSENTE LE SUJET (façon
+NotebookLM) — bonjour, de quoi parle-t-on, ce que le document apporte —
+avant l'accroche.
 
 RÈGLES D'ÉCRITURE — L'ÉMISSION NE DOIT JAMAIS ÊTRE MÉCANIQUE :
 - C'est une ÉMISSION À DEUX, pas un oral d'examen : ils se coupent, se
@@ -569,18 +628,38 @@ Demande brute de l'utilisateur : « {question} »
 Contexte libre fourni : {context}
 
 Reformule : le vrai sujet, le sens probable de la demande, les ambiguïtés que
-tu lèves en choisissant la lecture la plus raisonnable, et 2 à 4
-sous-questions qui découpent le sujet pour la recherche documentaire.
+tu lèves en choisissant la lecture la plus raisonnable, le LIVRABLE demandé,
+et 2 à 4 sous-questions qui découpent le SUJET pour la recherche documentaire.
 
-Précaution impérative : n'ajoute AUCUN présupposé. Si la demande porte sur
+Précaution impérative n°1 : n'ajoute AUCUN présupposé. Si la demande porte sur
 une personne que tu ne peux pas identifier avec certitude, garde la question
 littérale (« Qui est X ? ») : n'attribue jamais de métier, de domaine, de
 notoriété ou de spécialité qui ne figure pas textuellement dans la demande
 ou le contexte. La recherche documentaire tranchera, pas toi.
 
+Précaution impérative n°2 — LIVRABLE : recopie EXACTEMENT ce que
+l'utilisateur veut RECEVOIR, avec ses propres mots (ex. « un texte
+stratégique avec agenda », « un article de presse », « un code source », «
+un roman », « une étude de marché », « une chanson »). Ce livrable verrouille
+tout le pipeline : ce qui est demandé est livré, jamais autre chose.
+
+Précaution impérative n°3 — NOMS PROPRES : corrige dans question_claire les
+fautes d'orthographe ÉVIDENTES sur des personnages publics célèbres et les
+institutions connues (ex. « melanchon » → « Jean-Luc Mélenchon »,
+« insoumise » → « France Insoumise », « macron » → « Emmanuel Macron ») ;
+pour un inconnu, garde la graphie littérale.
+
+Précaution impérative n°4 — SOUS-QUESTIONS : elles portent sur le SUJET
+(ex. « résultats de la France insoumise aux présidentielles », « usages
+politiques de TikTok en France »). Interdiction ABSOLUE d'une
+sous-question qui interroge la FORMULATION de l'utilisateur (« quel est le
+nom référençant… », « que voulait dire… ») : la demande est livrée telle
+quelle, on ne l'interroge pas.
+
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"question_claire": "la question reformulée, une phrase précise",
   "interpretation": "ce que l'utilisateur veut vraiment, 1-2 phrases",
+  "livrable": "le livrable exact demandé, avec les mots de l'utilisateur",
   "sous_questions": ["…", "…"]}}"""
 
 

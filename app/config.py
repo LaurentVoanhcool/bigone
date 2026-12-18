@@ -159,29 +159,110 @@ SEARCH_RPM_DEFAULT = 60
 
 SECTION_ORDER = ["constat", "mécanisme", "enjeu", "acteurs", "solution", "horizon"]
 
-CODE_INTENT_WORDS = [
-    "code", "programme", "site web", "site vitrine", "application", "app ",
-    "jeu ", "script", "python", "html", "javascript", "api", "fichier",
-    "développe", "developpe", "programme", "landing page", "css",
-]
-CREATION_INTENT_WORDS = [
-    "roman", "polar", "nouvelle", "thriller", "conte", "fiction", "récit",
-    "scénario", "scenario", "pièce de théâtre", "pièce de ", "théâtre",
-    "poème", "poesie", "poésie", "écris les", "écris un", "écris une",
-    "premières pages", "première page", "chapitre", "haïku", "nouvelle ",
-    "histoire fictive", "invente un personnage", "écris-moi", "écris moi",
-    "texte de chanson", "paroles de",
-]
-
-
 def detect_intent(question: str) -> str:
-    """L'intention RÉELLE de l'utilisateur, détectable sans appel LLM :
-    sert de filet de sécurité quand l'IA maître ne répond pas. L'IA maître
-    reste la seule à DÉCIDER du plan complet ; ici on ne fait que classer
-    la demande pour ne jamais appliquer une grille d'article à un roman."""
+    """L'intention RÉELLE de l'utilisateur, détectable sans appel LLM.
+    Sert de CONTRAT (pas de simple filet) : le maître peut tout inventer
+    SAUF le type de livrable — « je veux un X » produit X, toujours."""
+    return deliverable_contract(question)["kind"]
+
+
+# Le livrable demandé, détecté SUR LA FORMULATION LITTÉRALE. Chaque motif
+# capture ce que l'utilisateur veut RECEVOIR : la demande exacte doit être
+# livrée exactement — une chanson → une chanson, un code → un code, un
+# manuel → un manuel, un roman → un roman, une étude → une étude.
+DELIVERABLE_PATTERNS = [
+    ("oeuvre", "roman", ["roman", "polar", "thriller", "nouvelle", "conte",
+                         "fiction", "récit", "scénario", "scénario de film"]),
+    ("oeuvre", "poème", ["poème", "poesie", "poésie", "haïku", "haiku"]),
+    ("oeuvre", "chanson", ["chanson", "paroles de", "texte de chanson"]),
+    ("oeuvre", "pièce de théâtre", ["pièce de théâtre", "pièce de ",
+                                    "scénario de pièce"]),
+    ("oeuvre", "discours", ["écris un discours", "ecris un discours",
+                            "rédige un discours", "redige un discours"]),
+    ("code", "code source", ["code source", "code ", "programme", "script",
+                             "application", "app ", "site web", "site vitrine",
+                             "landing page", "jeu ", "api "]),
+    ("document", "manuel stratégique", ["manuel stratégique", "manuel de "
+                                        "campagne", "playbook"]),
+    ("document", "texte stratégique", ["texte stratégique", "texte de "
+                                       "stratégie", "document stratégique",
+                                       "stratégie complète", "plan stratégique",
+                                       "stratégie d"]),
+    ("document", "agenda opérationnel", ["agenda", "calendrier de campagne",
+                                         "planning", "rétroplanning"]),
+    ("document", "étude de marché", ["étude de marché", "etude de marche",
+                                     "business plan", "étude ", "etude "]),
+    ("document", "article de presse", ["article de presse", "article de "
+                                       "journal", "brève", "papier de presse"]),
+    ("document", "manuel", ["manuel", "guide ", "mode d'emploi", "protocole",
+                            "documentation", "documentation technique"]),
+    ("document", "dossier", ["dossier", "rapport ", "note de synthèse",
+                             "fiche de lecture"]),
+    ("document", "article de fond", ["article", "essai", "analyse", "enquête",
+                                     "enquete", "recherche documentaire"]),
+]
+
+# Un livrable DOCUMENT exclut tout ce qui relève de la fabulation : pas de
+# personnages inventés, pas de scènes, pas de roman déguisé. Ces demandes
+# utilisateur (« je veux un document/manuel/agenda ») verrouillent le genre.
+DOCUMENT_LOCK_WORDS = ["je veux un texte", "je veux un document", "je veux un "
+                       "manuel", "je veux une étude", "je veux une etude",
+                       "pas un roman", "pas de roman", "pas une histoire",
+                       "je demande une réécriture"]
+
+# Les marqueurs de fiction dans un type de contenu : leur présence côté
+# maître ou côté expert signale une œuvre — interdite quand le contrat
+# demande un document.
+FICTION_WORDS = ("roman", "polar", "nouvelle", "thriller", "conte", "fiction",
+                 "récit", "scénario", "poème", "poesie", "poésie", "théâtre",
+                 "chanson", "haïku")
+
+# Moteurs spécialisés : inutiles hors de leur domaine (pubmed sur une
+# campagne politique = du bruit pur), on ne les interroge que si la question
+# touche leur territoire.
+ENGINES_SPECIALISES = {
+    "pubmed": ["santé", "médica", "medica", "clinique", "maladie", "vaccin",
+               "hôpital", "hopital", "cancer", "médicament", "medicament",
+               "virus", "épidémie", "epidemie", "nutrition", "psychiatrie",
+               "thérapie", "therapie", "sport"],
+    "stackexchange": ["code", "python", "javascript", "programmation",
+                      "bug", "sql", "serveur", "linux", "regex", "docker",
+                      "algorithme", "développe", "developpe", "api", "css"],
+    "hackernews": ["startup", "tech", "silicon", "open source", "logiciel",
+                   "ia ", "intelligence artificielle", "llm", "crypto",
+                   "bitcoin", "programmation", "code"],
+    "reddit": ["avis", "communauté", "communaute", "forum", "débat", "debat",
+               "opinion", "témoin", "temoin"],
+}
+
+
+def deliverable_contract(question: str) -> dict:
+    """Extrait le livrable demandé SUR LA FORMULATION : kind (oeuvre/code/
+    document), type (la chose exacte demandée) et formulation (les mots de
+    l'utilisateur qui l'exigent). Rien n'est inventé : sans motif clair, la
+    demande reste un document de fond — jamais une œuvre par défaut."""
     q = " " + (question or "").lower() + " "
-    if any(w in q for w in CODE_INTENT_WORDS):
-        return "code"
-    if any(w in q for w in CREATION_INTENT_WORDS):
-        return "creation"
-    return "article"
+    for kind, type_, mots in DELIVERABLE_PATTERNS:
+        for mot in mots:
+            if mot in q:
+                return {"kind": kind, "type": type_, "formulation": mot.strip()}
+    for mot in DOCUMENT_LOCK_WORDS:
+        if mot in q:
+            return {"kind": "document", "type": "document demandé",
+                    "formulation": mot}
+    return {"kind": "document", "type": "article de fond",
+            "formulation": ""}
+
+
+def moteurs_pour(question: str) -> list[str]:
+    """Les moteurs utiles pour CETTE question : les moteurs généralistes
+    partent toujours, les spécialisés ne partent que si le domaine colle.
+    Divise par 2-3 le nombre d'appels sans perdre de matière."""
+    q = " " + (question or "").lower() + " "
+    out = []
+    for name in ENGINES:
+        domaines = ENGINES_SPECIALISES.get(name)
+        if domaines and not any(d in q for d in domaines):
+            continue
+        out.append(name)
+    return out
