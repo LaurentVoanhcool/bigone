@@ -1,0 +1,9 @@
+{
+  "_mode": "production",
+  "_format": "label|rpm|cle-api — une entree par cle, dans la liste cles",
+  "_exemple": [
+    "flotte-a|60|sk-votre-premiere-cle",
+    "flotte-b|120|sk-votre-deuxieme-cle"
+  ],
+  "cles": []
+}

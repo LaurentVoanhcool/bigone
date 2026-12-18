@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARTRECK — comité multi-agents en direct</title>
+<link rel="stylesheet" href="/hud.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo">STARTRECK</div>
+  <div id="mode">CONNEXION…</div>
+  <div id="contrat">Livrable : —</div>
+  <button id="voix">🔊 Voix : ON</button>
+</header>
+<div class="grille">
+  <div class="panneau zone-saisie">
+    <h3>Ordre de mission</h3>
+    <textarea id="question" placeholder="Écris ta demande exacte… ex. : comment gagner la présidentielle 2027 avec une équipe TikTok massive — je veux un texte stratégique avec agenda"></textarea>
+    <button id="go">LANCER LA FLOTTE</button>
+    <div id="courant"></div>
+  </div>
+  <div class="panneau escouade">
+    <h3>Escouade d'experts</h3>
+    <div id="escouade"></div>
+    <h3 style="margin-top:14px">Plan du livrable</h3>
+    <div id="plan"></div>
+  </div>
+  <div class="panneau livrable-zone">
+    <h3>Livrable</h3>
+    <div id="livrable"><p class="tick">En attente d'un ordre de mission…</p></div>
+    <h3 style="margin-top:16px">Graphiques réels</h3>
+    <div id="charts"></div>
+  </div>
+  <div class="panneau flotte-zone">
+    <h3>Flotte de clés API</h3>
+    <div id="flotte"></div>
+    <h3 style="margin-top:12px">Radar recherche</h3>
+    <div id="radar"></div>
+  </div>
+  <div class="panneau flux-zone">
+    <h3>Flux de la mission</h3>
+    <div id="flux"></div>
+  </div>
+</div>
+<div id="parole">🔊 La voix de l'IA commentera chaque action ici.</div>
+<script src="/hud.js"></script>
+</body>
+</html>
