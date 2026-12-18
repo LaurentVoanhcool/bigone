@@ -25,7 +25,7 @@ if errorlevel 1 (
   pause & exit /b 1
 )
 
-set "DEST=%USERPROFILE%\STARTRECK"
+set "DEST=%~dp0STARTRECK"
 if not exist "%DEST%" mkdir "%DEST%"
 cd /d "%DEST%"
 echo [*] Telechargement de STARTRECK depuis GitHub...
