@@ -15,17 +15,26 @@ Télécharge **[STARTRECK.bat](STARTRECK.bat)**, double-clique. C'est tout :
 3. crée un environnement Python isolé et installe les dépendances ;
 4. ouvre le tableau de bord sur **http://127.0.0.1:7890**.
 
-## Armer la flotte (3 façons)
+## Armer la flotte (4 façons)
 
-1. **Automatique** : si BIGONE est installé avec ses clés (`data/bigone.db`),
+1. **Directement dans le HUD** (recommandé) : colle tes clés dans le champ
+   **« Clés API »** du tableau de bord (une par ligne, `sk-…` ou
+   `label|rpm|sk-…`, un JSON collé en vrac marche aussi) puis clique
+   **ARMER LA FLOTTE** — armement à chaud, sans relancer, et sauvegarde
+   automatique dans `cles.json`.
+2. **Automatique** : si BIGONE est installé avec ses clés (`data/bigone.db`),
    STARTRECK **les importe tout seul** au démarrage — rien à retaper.
-2. Fichier `cles.json` (copie `cles.exemple.json`) — format `label|rpm|clé` :
+3. Fichier `cles.json` (copie `cles.exemple.json`) — format `label|rpm|clé` :
 
 ```json
 { "cles": ["flotte-a|60|ta-cle-agnes", "flotte-b|120|ta-deuxieme-cle"] }
 ```
 
-3. Variable d'environnement (décommente la ligne dans le .bat) :
+   Le fichier est cherché dans le dossier du code, le dossier courant, son
+   parent, et `PROFILE\STARTRECK\cles.json` — pose-le où tu veux parmi ces
+   endroits.
+
+4. Variable d'environnement (décommente la ligne dans le .bat) :
 
 ```
 set STARTRECK_API_KEYS=flotte-a|60|cle-1,flotte-b|120|cle-2

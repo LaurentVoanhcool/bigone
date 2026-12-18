@@ -1,9 +1,11 @@
 """STARTRECK — serveur (production réelle) : HUD futuriste + SSE temps réel
-+ API missions + service des images Agnes. Lancement :
++ API missions + armement de la flotte à chaud (clés collées dans le HUD,
+sauvegardées dans cles.json) + service des images Agnes. Lancement :
 uvicorn server.main:app (depuis le dossier STARTRECK)."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 
@@ -56,19 +58,24 @@ class DemandeMission(BaseModel):
     question: str
 
 
+class ColleCles(BaseModel):
+    texte: str
+
+
 @app.on_event("startup")
 async def demarrage() -> None:
     n = fleet.FLOTTE.charger()
     if n:
+        origine = fleet.FLOTTE.origine or "cles.json ou environnement"
         await BUS.publier({"type": "systeme",
                            "texte": f"STARTRECK armé — {n} clé(s) API "
-                           f"détectée(s) {fleet.FLOTTE.origine}. Production "
-                           "réelle.", "cles": n})
+                           f"détectée(s) ({origine}). Production réelle.",
+                           "cles": n})
     else:
         await BUS.publier({"type": "alerte",
-                           "texte": "Aucune clé API : remplis cles.json "
-                           "(copie cles.exemple.json) ou définis "
-                           "STARTRECK_API_KEYS, puis relance."})
+                           "texte": "Aucune clé API : colle tes clés dans "
+                           "le champ « Clés API » du HUD (à droite), ou "
+                           "remplis cles.json."})
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -108,7 +115,23 @@ async def journal() -> JSONResponse:
 async def flotte() -> JSONResponse:
     return JSONResponse({"cles": fleet.FLOTTE.stats(),
                          "armee": bool(fleet.FLOTTE.cles),
-                         "origine": fleet.FLOTTE.origine})
+                         "origine": fleet.FLOTTE.origine,
+                         "chemins": [str(p) for p in
+                                     fleet.FLOTTE.chemins_cles()[:3]]})
+
+
+@app.post("/api/cles")
+async def coller_cles(d: ColleCles) -> JSONResponse:
+    n = fleet.FLOTTE.armer_texte(d.texte)
+    if not n:
+        return JSONResponse({"erreur": "aucune clé valide trouvée (il faut "
+                             "au moins une clé sk-…)"}, status_code=400)
+    await BUS.publier({"type": "systeme",
+                       "texte": f"Flotte armée à chaud — {n} clé(s) collée(s) "
+                       "dans le HUD et sauvegardée(s) dans cles.json.",
+                       "cles": n})
+    return JSONResponse({"cles": n, "stats": fleet.FLOTTE.stats(),
+                         "armee": True})
 
 
 @app.post("/api/mission")
@@ -117,9 +140,9 @@ async def creer_mission(d: DemandeMission) -> JSONResponse:
     if not d.question.strip():
         return JSONResponse({"erreur": "question vide"}, status_code=400)
     if not fleet.FLOTTE.cles:
-        return JSONResponse({"erreur": "aucune clé API armée : remplis "
-                             "cles.json ou STARTRECK_API_KEYS"},
-                            status_code=503)
+        return JSONResponse({"erreur": "aucune clé API armée : colle tes "
+                             "clés dans le champ « Clés API » du HUD, ou "
+                             "remplis cles.json"}, status_code=503)
     _COMPTEUR += 1
     mid = _COMPTEUR
     mission = maitre.Mission(mid, d.question.strip())
@@ -145,3 +168,10 @@ async def etat_mission(mid: int) -> JSONResponse:
              "mots": s["mots"], "score": s.get("score")}
             for s in mission.sections],
         "article": mission.article, "charts": mission.charts})
+
+
+@app.on_event("shutdown")
+async def arret() -> None:
+    if fleet.FLOTTE.client and not fleet.FLOTTE.client.is_closed:
+        with contextlib.suppress(Exception):
+            await fleet.FLOTTE.client.aclose()

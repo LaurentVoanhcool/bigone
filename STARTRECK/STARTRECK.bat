@@ -62,7 +62,8 @@ if errorlevel 1 (
 REM ---- Cles API (optionnel) : format "label|rpm|cle", separees par des virgules
 REM set STARTRECK_API_KEYS=cle-1|60|sk-xxxx,cle-2|120|sk-yyyy
 REM Sans cle : STARTRECK refuse de lancer une mission et te dit quoi remplir.
-REM Pour la production reelle : copie cles.exemple.json en cles.json dans ce dossier.
+REM Le plus simple : colle tes cles DIRECTEMENT dans le HUD (champ "Cles API",
+REM bouton ARMER LA FLOTTE) - armement a chaud + sauvegarde auto dans cles.json.
 
 echo.
 echo  ============================================
