@@ -1,5 +1,6 @@
 /* STARTRECK — le HUD : constellation de la flotte, agents vivants, flux
-d'événements, graphiques réels, voix de l'IA. */
+d'événements, graphiques réels, voix de l'IA, armement de la flotte à
+chaud (clés collées directement ici). */
 
 const $ = (sel) => document.querySelector(sel);
 let mission = null;
@@ -39,6 +40,14 @@ function etatAgent(nom, etat, texte) {
   const carte = carteAgent(nom);
   carte.querySelector(".etat").textContent = texte || etat;
   carte.className = "agent " + etat;
+}
+
+function afficherFlotte(cles) {
+  $("#flotte").innerHTML = cles.map(c =>
+    `<div class="cle ${c.quarantaine ? "malade" : ""}">
+     <b>${c.label}</b> ${c.rpm_utilise}/${c.rpm} rpm
+     · ${c.en_vol} en vol · ${c.appels} appels</div>`).join("");
+  $("#mode").textContent = "FLOTTE ARMÉE";
 }
 
 function pousserChart(c) {
@@ -127,10 +136,7 @@ SOURCES.onmessage = (e) => {
       log("✎ Comité : §" + ev.section + " noté " + ev.score + "/10");
       break;
     case "flotte":
-      if (ev.cles) $("#flotte").innerHTML = ev.cles.map(c =>
-        `<div class="cle ${c.quarantaine ? "malade" : ""}">
-         <b>${c.label}</b> ${c.rpm_utilise}/${c.rpm} rpm
-         · ${c.en_vol} en vol · ${c.appels} appels</div>`).join("");
+      if (ev.cles) afficherFlotte(ev.cles);
       break;
     case "image":
       log("🖼 " + ev.nom + " générée par Agnes");
@@ -150,6 +156,20 @@ SOURCES.onmessage = (e) => {
   }
 };
 
+async function armer() {
+  const texte = $("#cles").value.trim();
+  if (!texte) { log("⚠ Colle au moins une clé sk-… dans le champ.", "err"); return; }
+  const r = await fetch("/api/cles", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ texte }) });
+  const data = await r.json();
+  if (!r.ok) { log("⚠ " + (data.erreur || "armement refusé"), "err"); return; }
+  afficherFlotte(data.stats);
+  $("#cles").value = "";
+  log("⏏ Flotte armée : " + data.cles + " clé(s), sauvegardée(s).", "sys");
+}
+
 async function lancer() {
   const question = $("#question").value.trim();
   if (!question) return;
@@ -162,10 +182,11 @@ async function lancer() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question }) });
   if (!r.ok) {
-    const err = await r.json();
+    const err = await r.json().catch(() => ({}));
     log("⚠ " + (err.erreur || "mission refusée"), "err");
     return;
   }
+  const data = await r.json();
   mission = data.mission;
   $("#contrat").textContent = "Livrable : " +
     (data.contrat ? data.contrat.type : "…");
@@ -173,8 +194,9 @@ async function lancer() {
 
 $("#go").addEventListener("click", lancer);
 $("#question").addEventListener("keydown", e => {
-  if (e.key === "Enter") lancer();
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); lancer(); }
 });
+$("#armer").addEventListener("click", armer);
 $("#voix").addEventListener("click", () => {
   voixActive = !voixActive;
   $("#voix").textContent = voixActive ? "🔊 Voix : ON" : "🔇 Voix : OFF";
@@ -183,13 +205,11 @@ $("#voix").addEventListener("click", () => {
 
 fetch("/api/flotte").then(r => r.json()).then(f => {
   if (f.armee) {
-    $("#mode").textContent = "FLOTTE ARMÉE";
-    $("#flotte").innerHTML = f.cles.map(c =>
-      `<div class="cle"><b>${c.label}</b> ${c.rpm} rpm</div>`).join("");
+    afficherFlotte(f.cles);
   } else {
     $("#mode").textContent = "NON ARMÉE";
     $("#flotte").innerHTML =
-      '<div class="cle">Remplis cles.json (copie cles.exemple.json) ' +
-      'puis relance STARTRECK.</div>';
+      '<div class="cle">Colle tes clés API (une par ligne, sk-…) dans le ' +
+      'champ ci-dessous, puis ARMER — ou remplis cles.json.</div>';
   }
 });
