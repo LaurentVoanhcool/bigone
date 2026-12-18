@@ -4,3 +4,8 @@ data/
 .venv/
 media/
 ffmpeg/
+cles.json
+STARTRECK/media/
+STARTRECK/cles.json
+STARTRECK/bigone.zip
+STARTRECK/bigone-main/
