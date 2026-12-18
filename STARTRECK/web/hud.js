@@ -68,6 +68,8 @@ function pousserChart(c) {
 function afficherArticle(m) {
   const md = m.article || "";
   const html = md
+    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g,
+      '<img src="$2" alt="$1" class="illus">')
     .replace(/^# (.*)$/m, "<h1>$1</h1>")
     .replace(/^## (.*)$/gm, "<h2>$1</h2>")
     .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
@@ -85,7 +87,11 @@ SOURCES.onmessage = (e) => {
   switch (ev.type) {
     case "systeme":
       log("◍ " + ev.texte, "sys");
-      $("#mode").textContent = ev.cles ? "FLOTTE ARMÉE" : "MODE DÉMO";
+      $("#mode").textContent = "FLOTTE ARMÉE";
+      break;
+    case "alerte":
+      log("⚠ " + ev.texte, "err");
+      $("#mode").textContent = "NON ARMÉE";
       break;
     case "mission":
       mission = ev.mission;
@@ -126,6 +132,9 @@ SOURCES.onmessage = (e) => {
          <b>${c.label}</b> ${c.rpm_utilise}/${c.rpm} rpm
          · ${c.en_vol} en vol · ${c.appels} appels</div>`).join("");
       break;
+    case "image":
+      log("🖼 " + ev.nom + " générée par Agnes");
+      break;
     case "livre":
       log("★ Livrable terminé en " + ev.duree + " s", "sys");
       afficherArticle(ev);
@@ -152,11 +161,14 @@ async function lancer() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question }) });
-  const data = await r.json();
+  if (!r.ok) {
+    const err = await r.json();
+    log("⚠ " + (err.erreur || "mission refusée"), "err");
+    return;
+  }
   mission = data.mission;
   $("#contrat").textContent = "Livrable : " +
-    (data.contrat ? data.contrat.type : "…") +
-    (data.demo ? " — mode démo (aucune clé API)" : "");
+    (data.contrat ? data.contrat.type : "…");
 }
 
 $("#go").addEventListener("click", lancer);
@@ -170,8 +182,14 @@ $("#voix").addEventListener("click", () => {
 });
 
 fetch("/api/flotte").then(r => r.json()).then(f => {
-  if (!f.demo) {
+  if (f.armee) {
+    $("#mode").textContent = "FLOTTE ARMÉE";
     $("#flotte").innerHTML = f.cles.map(c =>
       `<div class="cle"><b>${c.label}</b> ${c.rpm} rpm</div>`).join("");
+  } else {
+    $("#mode").textContent = "NON ARMÉE";
+    $("#flotte").innerHTML =
+      '<div class="cle">Remplis cles.json (copie cles.exemple.json) ' +
+      'puis relance STARTRECK.</div>';
   }
 });

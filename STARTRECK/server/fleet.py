@@ -1,103 +1,168 @@
-"""STARTRECK — flotte de clés API : chaque clé a son RPM propre (token
-bucket glissant), son parallélisme, son circuit breaker ; le maître
-distribue les appels en round-robin équitable et synchronisé. Toutes les
-métriques sont exposées en direct pour le tableau de bord."""
+"""STARTRECK — flotte de clés API Agnes (production réelle, aucun mode
+démo) : chaque clé a son RPM propre (token bucket glissant), son
+parallélisme, son circuit breaker ; le maître distribue les appels en
+round-robin équitable. Les réponses tronquées (finish_reason « length »)
+sont poursuivies et fusionnées ; les images passent par
+/images/generations (b64) avec un quota image séparé par clé. Les clés se
+chargent depuis cles.json, l'environnement, ou AUTOMATIQUEMENT depuis la
+base BIGONE existante."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
+import sqlite3
 import time
 from pathlib import Path
 
 import httpx
 
 RPM_WINDOW = 60.0
-REQUEST_TIMEOUT = 90.0
+REQUEST_TIMEOUT = 120.0
+IMAGE_TIMEOUT = 180.0
 BASE = os.environ.get("STARTRECK_BASE", "https://apihub.agnes-ai.com/v1")
 MODEL = os.environ.get("STARTRECK_MODEL", "agnes-3.0-flash")
 MODEL_FALLBACK = os.environ.get("STARTRECK_MODEL_FALLBACK", "agnes-2.5-flash")
+IMAGE_MODEL = os.environ.get("STARTRECK_IMAGE_MODEL", "agnes-image-2.5-flash")
+IMAGE_RPM_PAR_CLE = int(os.environ.get("STARTRECK_IMAGE_RPM", "6"))
+PARALLEL_PAR_CLE = int(os.environ.get("STARTRECK_PARALLEL", "2"))
+MEDIA = Path(__file__).resolve().parent.parent / "media"
+
+NUDITY_BAN = ("STRICT RULE: absolutely no nudity, no nude figures, no "
+              "erotic or sexualized content of any kind; every figure is "
+              "fully clothed. No text in the image.")
 
 
 class Cle:
-    def __init__(self, label: str, api_key: str, rpm: int, parallel: int = 2):
+    def __init__(self, label: str, api_key: str, rpm: int):
         self.label = label
         self.api_key = api_key
         self.rpm = max(1, rpm)
-        self.parallel = max(1, parallel)
+        self.parallel = PARALLEL_PAR_CLE
         self.fenetre: list[float] = []
+        self.img_fenetre: list[float] = []
         self.en_vol = 0
         self.echecs = 0
         self.quarantaine_jusqua = 0.0
         self.appels = 0
+        self.appels_image = 0
         self.lock = asyncio.Lock()
 
     def rpm_utilise(self, now: float) -> int:
         return len([t for t in self.fenetre if now - t < RPM_WINDOW])
+
+    def img_rpm_utilise(self, now: float) -> int:
+        return len([t for t in self.img_fenetre if now - t < RPM_WINDOW])
 
     def dispo(self, now: float) -> bool:
         return (self.quarantaine_jusqua <= now
                 and self.en_vol < self.parallel
                 and self.rpm_utilise(now) < self.rpm)
 
-    def attente(self, now: float) -> float:
-        if self.rpm_utilise(now) >= self.rpm:
-            return max(0.05, RPM_WINDOW - (now - self.fenetre[0]) + 0.05)
-        return 0.0
-
 
 class Flotte:
-    """Le pool synchronisé par le maître : une requête part sur la clé la
-    plus libre, jamais au-delà du RPM déclaré, et les clés malades sont
-    mises en quarantaine automatiquement."""
-
     def __init__(self) -> None:
         self.cles: list[Cle] = []
         self.client: httpx.AsyncClient | None = None
-        self._lock = asyncio.Lock()
+        self.origine = ""
 
     def charger(self) -> int:
+        cles: list[tuple[str, str, int]] = []
         cru = os.environ.get("STARTRECK_API_KEYS", "")
+        if cru:
+            for i, brut in enumerate(
+                    [c for c in cru.replace("\n", ",").split(",") if c.strip()],
+                    1):
+                m = brut.strip().split("|")
+                cles.append((m[0].strip() if len(m) > 1 else f"cle-{i}",
+                             m[-1].strip(),
+                             int(m[1]) if len(m) > 1 and m[1].strip().isdigit()
+                             else 30))
+        if not cles:
+            cles = self._cles_fichier()
+        if not cles:
+            cles = self._cles_bigone()
+        self.cles = [Cle(label, cle, rpm) for label, cle, rpm in cles]
+        return len(self.cles)
+
+    def _cles_fichier(self) -> list[tuple[str, str, int]]:
         fichier = Path(os.environ.get(
             "STARTRECK_KEYS_FILE",
             str(Path(__file__).resolve().parent.parent / "cles.json")))
-        if fichier.exists():
+        if not fichier.exists():
+            return []
+        try:
+            data = json.loads(fichier.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        entrees = data.get("cles") if isinstance(data, dict) else data
+        out = []
+        if isinstance(entrees, list):
+            for i, brut in enumerate(entrees, 1):
+                m = str(brut).strip().split("|")
+                if not m[-1].strip():
+                    continue
+                out.append((m[0].strip() if len(m) > 1 else f"cle-{i}",
+                            m[-1].strip(),
+                            int(m[1]) if len(m) > 1 and m[1].strip().isdigit()
+                            else 30))
+        return out
+
+    def _cles_bigone(self) -> list[tuple[str, str, int]]:
+        """Import automatique des clés actives d'une installation BIGONE
+        voisine (data/bigone.db, table api_keys) : si tu as déjà armé
+        BIGONE, STARTRECK démarre armé, sans rien retaper."""
+        for candidat in (Path(__file__).resolve().parent.parent.parent
+                         / "data" / "bigone.db",
+                         Path.home() / "STARTRECK" / "data" / "bigone.db"):
+            if not candidat.exists():
+                continue
             try:
-                contenu = fichier.read_text(encoding="utf-8").strip()
-                try:
-                    data = json.loads(contenu)
-                    if isinstance(data, dict) and \
-                            isinstance(data.get("cles"), list):
-                        cru = "\n".join(str(x) for x in data["cles"])
-                    else:
-                        cru = contenu
-                except Exception:
-                    cru = contenu
+                con = sqlite3.connect(f"file:{candidat}?mode=ro", uri=True)
+                rows = con.execute(
+                    "SELECT COALESCE(label, ''), api_key, rpm_limit "
+                    "FROM api_keys WHERE active = 1 ORDER BY id").fetchall()
+                con.close()
+                if rows:
+                    self.origine = f"importées de {candidat.parent.name}"
+                    return [(r[0] or f"bigone-{i}", r[1],
+                             max(1, int(r[2] or 30)))
+                            for i, r in enumerate(rows, 1)]
             except Exception:
-                pass
-        cles: list[Cle] = []
-        for i, brut in enumerate([c for c in cru.replace("\n", ",").split(",")
-                                  if c.strip()], 1):
-            morceaux = brut.strip().split("|")
-            cle = morceaux[-1].strip()
-            rpm = int(morceaux[1]) if len(morceaux) > 1 and \
-                morceaux[1].strip().isdigit() else 30
-            label = morceaux[0].strip() if len(morceaux) > 1 else f"clé-{i}"
-            cles.append(Cle(label, cle, rpm))
-        self.cles = cles
-        return len(cles)
+                continue
+        return []
 
     async def _http(self) -> httpx.AsyncClient:
         if self.client is None or self.client.is_closed:
             self.client = httpx.AsyncClient(timeout=REQUEST_TIMEOUT)
         return self.client
 
+    # ————— texte —————
     async def call(self, messages: list[dict], max_tokens: int = 2400,
-                   temperature: float = 0.7) -> str:
-        if not self.cles:
-            raise RuntimeError("aucune clé API — lance le mode démo")
+                   temperature: float = 0.7, segments: int = 3) -> str:
+        texte, _ = await self._call_detail(messages, max_tokens, temperature)
+        for _ in range(max(0, segments - 1)):
+            if len(texte.split()) < 40 or not texte.strip():
+                break
+            chain = messages + [
+                {"role": "assistant", "content": texte},
+                {"role": "user",
+                 "content": "Reprends EXACTEMENT là où tu t'es arrêté, sans "
+                            "répéter la moindre phrase déjà écrite, même "
+                            "style, jusqu'à la fin naturelle."}]
+            suite, fini = await self._call_detail(chain, max_tokens,
+                                                  temperature)
+            texte = self._fusion(texte, suite)
+            if fini:
+                break
+        return texte
+
+    async def _call_detail(self, messages, max_tokens, temperature
+                           ) -> tuple[str, bool]:
+        """(texte, fini) — fini=True quand le modèle a terminé naturellement."""
         last_error: Exception | None = None
-        for tour in range(6):
+        for _ in range(8):
             now = time.monotonic()
             dispo = sorted((c for c in self.cles if c.dispo(now)),
                            key=lambda c: (c.en_vol, c.rpm_utilise(now)))
@@ -111,17 +176,17 @@ class Flotte:
                     cle.en_vol += 1
                     cle.appels += 1
                 try:
-                    return await self._execute(cle, messages, max_tokens,
-                                               temperature)
+                    return await self._execute_texte(cle, messages, max_tokens,
+                                                     temperature)
                 finally:
                     cle.en_vol -= 1
             attentes = [c.attente(time.monotonic()) for c in self.cles]
-            await asyncio.sleep(min(attentes) if attentes else 0.5)
-        raise last_error or RuntimeError("flotte saturée : toutes les clés "
-                                         "sont en quarantaine")
+            await asyncio.sleep(min(attentes) if attentes else 0.4)
+        raise last_error or RuntimeError(
+            "flotte saturée : toutes les clés sont en quarantaine")
 
-    async def _execute(self, cle: Cle, messages: list[dict], max_tokens: int,
-                       temperature: float) -> str:
+    async def _execute_texte(self, cle: Cle, messages, max_tokens,
+                             temperature) -> tuple[str, bool]:
         http = await self._http()
         for model in (MODEL, MODEL_FALLBACK):
             try:
@@ -136,26 +201,77 @@ class Flotte:
                     continue
                 if resp.status_code >= 400:
                     cle.echecs += 1
-                    if cle.echecs >= 3:
-                        cle.quarantaine_jusqua = time.monotonic() + 60
                     continue
                 data = resp.json()
-                contenu = (data.get("choices") or [{}])[0].get(
-                    "message", {}).get("content", "")
+                choix = (data.get("choices") or [{}])[0]
+                contenu = choix.get("message", {}).get("content", "")
                 if contenu.strip():
                     cle.echecs = 0
-                    return contenu
+                    return contenu, choix.get("finish_reason") != "length"
             except Exception:
                 cle.echecs += 1
                 continue
         cle.quarantaine_jusqua = time.monotonic() + 30
         raise RuntimeError(f"clé {cle.label} : tous les modèles ont échoué")
 
+    @staticmethod
+    def _fusion(texte: str, suite: str) -> str:
+        suite = suite.strip()
+        if not suite:
+            return texte
+        limite = min(len(texte), len(suite), 400)
+        for taille in range(limite, 7, -1):
+            if texte[-taille:] == suite[:taille]:
+                return texte + suite[taille:]
+        return texte.rstrip() + (" " if texte[-1:].isalnum() else "\n") + suite
+
+    # ————— images —————
+    async def image(self, prompt: str, chemin: Path, taille: str = "1024x1024"
+                    ) -> Path | None:
+        prompt = f"{prompt.strip()[:850]} — {NUDITY_BAN}"
+        for _ in range(6):
+            now = time.monotonic()
+            dispo = sorted((c for c in self.cles
+                            if c.quarantaine_jusqua <= now
+                            and c.img_rpm_utilise(now) < IMAGE_RPM_PAR_CLE),
+                           key=lambda c: c.img_rpm_utilise(now))
+            if not dispo:
+                await asyncio.sleep(1.0)
+                continue
+            cle = dispo[0]
+            cle.img_fenetre.append(time.monotonic())
+            cle.appels_image += 1
+            http = await self._http()
+            try:
+                resp = await http.post(
+                    f"{BASE}/images/generations",
+                    json={"model": IMAGE_MODEL, "prompt": prompt, "n": 1,
+                          "size": taille, "response_format": "b64_json"},
+                    headers={"Authorization": f"Bearer {cle.api_key}"},
+                    timeout=IMAGE_TIMEOUT)
+                if resp.status_code == 429:
+                    cle.quarantaine_jusqua = time.monotonic() + 12
+                    continue
+                if resp.status_code >= 400:
+                    cle.echecs += 1
+                    continue
+                b64 = (resp.json().get("data") or [{}])[0].get("b64_json", "")
+                if b64:
+                    cle.echecs = 0
+                    chemin.parent.mkdir(parents=True, exist_ok=True)
+                    chemin.write_bytes(base64.b64decode(b64))
+                    return chemin
+            except Exception:
+                cle.echecs += 1
+                continue
+        return None
+
     def stats(self) -> list[dict]:
         now = time.monotonic()
         return [{"label": c.label, "rpm": c.rpm,
                  "rpm_utilise": c.rpm_utilise(now), "en_vol": c.en_vol,
-                 "appels": c.appels, "echecs": c.echecs,
+                 "appels": c.appels, "images": c.appels_image,
+                 "echecs": c.echecs,
                  "quarantaine": c.quarantaine_jusqua > now}
                 for c in self.cles]
 
@@ -164,7 +280,6 @@ FLOTTE = Flotte()
 
 
 def extraire_json(brut: str):
-    """Premier objet/tableau JSON valide dans la réponse du modèle."""
     brut = (brut or "").strip()
     if brut.startswith("```"):
         brut = brut.split("```")[1]

@@ -148,3 +148,8 @@ textarea#question:focus { outline: none; border-color: var(--neon);
   .grille { grid-template-columns: 1fr;
     grid-template-areas: "saisie" "escouade" "livrable" "flux" "flotte"; }
 }
+#livrable img.illus {
+  max-width: 100%; border-radius: 12px; margin: 10px 0;
+  border: 1px solid var(--bord);
+  box-shadow: 0 0 20px rgba(79,209,255,.12);
+}
