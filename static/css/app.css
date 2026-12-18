@@ -320,7 +320,7 @@ textarea.edit-article { min-height: 500px; }
 }
 #stage { display: block; width: 100%; background: #111; border-radius: 12px; overflow: hidden; }
 #stage svg, #stage img { display: block; width: 100%; height: auto; }
-#stage-svg { display: block; width: 100%; }
+#stage-svg { display: block; width: 100%; transition: opacity .25s ease; }
 .scene-text {
   margin: 1rem auto 0; max-width: 780px; text-align: left;
   background: #fff; color: #17140f;

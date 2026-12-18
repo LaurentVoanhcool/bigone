@@ -25,16 +25,22 @@ async function showScene(i) {
   // par une image IA apparaissaient vides. En inline, l'image se charge.
   const stageSvg = document.getElementById("stage-svg");
   const v = `v=${sc.n}-${Date.now() % 100000}`;
+  const swap = (html) => {
+    stageSvg.style.opacity = "0";
+    setTimeout(() => {
+      if (html !== null) stageSvg.innerHTML = html;
+      else { stageSvg.innerHTML = ""; const img = document.createElement("img");
+             img.src = `/media/${sc.svg}?${v}`; img.alt = "scène";
+             stageSvg.appendChild(img); }
+      stageSvg.style.opacity = "1";
+    }, 160);
+  };
   try {
     const r = await fetch(`/media/${sc.svg}?${v}`);
     if (!r.ok) throw new Error("http " + r.status);
-    stageSvg.innerHTML = await r.text();
+    swap(await r.text());
   } catch (e) {
-    stageSvg.innerHTML = "";
-    const img = document.createElement("img");
-    img.src = `/media/${sc.svg}?${v}`;
-    img.alt = "scène";
-    stageSvg.appendChild(img);
+    swap(null);
   }
   document.getElementById("scene-text").textContent = `${speakName(sc.speaker, sc)} — ${sc.texte}`;
   document.getElementById("scene-counter").textContent = `${idx + 1} / ${MANIFEST.scenes.length}`;
