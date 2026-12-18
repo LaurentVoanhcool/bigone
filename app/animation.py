@@ -15,9 +15,9 @@ from . import agents, config, imggen, tts
 from .db import db, log_event
 from .dispatcher import extract_json
 
-SCENE_WORDS = 33
-MIN_SCENES = 35
-MAX_SCENES = 55
+SCENE_WORDS = 30
+MIN_SCENES = 10
+MAX_SCENES = 30
 PALETTES = {
     "rouge": ("#7a1f1a", "#2a0d0b", "#f6efe2", "#e8a458"),
     "teal": ("#0a5c5c", "#082424", "#eef6f2", "#8fd0c0"),
@@ -427,8 +427,12 @@ def _scene_svg(scene: dict, total: int, question: str,
     name = noms.get(scene["speaker"], DEFAULT_NAMES[scene["speaker"]])
     emoji = EMOJIS.get(scene["motif"], "✨")
     if image_rel:
-        fond = (f'<image href="/media/{_esc(image_rel)}" width="{w}" height="{h}"'
-                f' preserveAspectRatio="xMidYMid slice"/>')
+        fond = (f'<g transform="translate({w // 2},{h // 2})">'
+                f'<g><animateTransform attributeName="transform" type="scale"'
+                f' from="1.03" to="1.11" dur="16s" repeatCount="indefinite"/>'
+                f'<image x="{-w // 2}" y="{-h // 2}" width="{w}" height="{h}"'
+                f' href="/media/{_esc(image_rel)}"'
+                f' preserveAspectRatio="xMidYMid slice"/></g></g>')
         voile = (f'<defs><linearGradient id="voile-haut" x1="0" y1="0" x2="0" y2="1">'
                  f'<stop offset="0" stop-color="{c2}" stop-opacity="0.85"/>'
                  f'<stop offset="0.3" stop-color="{c2}" stop-opacity="0"/>'
@@ -437,6 +441,17 @@ def _scene_svg(scene: dict, total: int, question: str,
     else:
         fond = f'<g opacity="0.5">{_motif_svg(scene["motif"], accent)}</g>'
         voile = ""
+    halo = (f'<g opacity="0.16">'
+            f'<circle cx="{int(w * 0.18)}" cy="{int(h * 0.72)}" r="{int(h * 0.09)}"'
+            f' fill="{accent}">'
+            f'<animate attributeName="cy" values="{int(h * 0.72)};{int(h * 0.68)};'
+            f'{int(h * 0.72)}" dur="9s" repeatCount="indefinite"/></circle>'
+            f'<circle cx="{int(w * 0.85)}" cy="{int(h * 0.30)}" r="{int(h * 0.06)}"'
+            f' fill="{ink}">'
+            f'<animate attributeName="cx" values="{int(w * 0.85)};{int(w * 0.88)};'
+            f'{int(w * 0.85)}" dur="11s" repeatCount="indefinite"/>'
+            f'<animate attributeName="opacity" values="0.16;0.05;0.16"'
+            f' dur="11s" repeatCount="indefinite"/></circle></g>')
     progress = 100.0 * (scene["n"] - 1) / max(1, total)
     bar_w = f"{progress * w / 100:.0f}"
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
@@ -445,13 +460,17 @@ def _scene_svg(scene: dict, total: int, question: str,
 <stop offset="1" stop-color="{c1}"/></linearGradient></defs>
 <rect width="{w}" height="{h}" fill="url(#bg)"/>
 {fond}
+{halo}
 {voile}
-<text x="{w // 2}" y="{int(h * 0.055)}" text-anchor="middle" fill="{accent}" font-family="Georgia,serif" font-size="22" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
-<text x="{w // 2}" y="{int(h * 0.085)}" text-anchor="middle" fill="{ink}" opacity="0.85" font-family="Georgia,serif" font-size="18">{_esc(question[:64] if portrait else question[:88])}</text>
-<g font-family="Georgia,serif">
-  <rect x="36" y="{int(h * 0.115)}" width="56" height="56" rx="28" fill="{accent}">
-    <animate attributeName="opacity" values="0;1" dur="0.6s" fill="freeze"/>
-  </rect>
+<g opacity="0">
+  <animate attributeName="opacity" values="0;1" dur="0.8s" fill="freeze"/>
+  <text x="{w // 2}" y="{int(h * 0.055)}" text-anchor="middle" fill="{accent}" font-family="Georgia,serif" font-size="22" letter-spacing="4">BIGONE · ANIMATION {emoji}</text>
+  <text x="{w // 2}" y="{int(h * 0.085)}" text-anchor="middle" fill="{ink}" opacity="0.85" font-family="Georgia,serif" font-size="18">{_esc(question[:64] if portrait else question[:88])}</text>
+</g>
+<g font-family="Georgia,serif" opacity="0" transform="translate(0,14)">
+  <animate attributeName="opacity" values="0;1" dur="0.6s" begin="0.2s" fill="freeze"/>
+  <animateTransform attributeName="transform" type="translate" from="0,14" to="0,0" dur="0.6s" begin="0.2s" fill="freeze"/>
+  <rect x="36" y="{int(h * 0.115)}" width="56" height="56" rx="28" fill="{accent}"/>
   <text x="{64}" y="{int(h * 0.115) + 38}" text-anchor="middle" font-size="26" fill="{c2}" font-weight="bold">{scene["speaker"]}</text>
   <text x="{108}" y="{int(h * 0.115) + 38}" font-size="24" fill="{ink}" opacity="0.9">{_esc(name)}</text>
 </g>

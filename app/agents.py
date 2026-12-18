@@ -30,17 +30,25 @@ Contexte libre fourni par l'utilisateur : {context}
    forme séquentielle (roman, manifeste long, scénario) → « longform » :
 {workflows}
 7. PLAN : tu établis TOI-MÊME la structure, adaptée au type de contenu que
-   tu as choisi — la structure n'est JAMAIS imposée. Si c'est un article ou
-   un dossier, une progression type existe (ex. {sections}) mais tu peux la
-   modifier librement. Si c'est un roman, une nouvelle, un polar, une
-   nouvelle, un scénario : les sections sont des PARTIES DE L'ŒUVRE (ex.
-   « Pages 1–2 : l'irruption », « Pages 3–4 : l'enquête », …), pas des
-   rubriques d'analyse. Si c'est du code ou un site web → workflow « code ».
-   Pour chaque section : un titre CONCRET, l'agent responsable, l'angle, et
-   une étiquette section_type COURTE de ton choix (plusieurs sections
-   consécutives peuvent partager la même étiquette). La somme des sections
-   doit PRODUIRE ce que l'utilisateur demande — l'œuvre elle-même, pas son
-   analyse.
+   tu as choisi — la structure n'est JAMAIS imposée. Règle absolue : le
+   plan décrit le PRODUIT FINAL découpé en morceaux publiables, JAMAIS le
+   processus du comité. Chaque section doit être un morceau du RÉSULTAT
+   livré à l'utilisateur — le lecteur doit pouvoir les lire bout à bout et
+   obtenir la chose demandée, complète. INTERDICTION ABSOLUE de sections
+   étapes : « recherche documentaire », « contextualisation », « grille de
+   fact-checking », « revue juridique », « relecture éditoriale », « mise
+   en forme », « synthèse de la méthode » — tout cela est du PROCESSUS
+   intégré silencieusement par les agents, jamais une section publiée.
+   Exemples de plan-produit : article de presse → « L'information »,
+   « Le contexte », « Les enjeux », « Ce qu'on sait / ce qui reste
+   incertain » ; roman → « Pages 1–2 : l'irruption » ; dossier →
+   progression documentaire librement choisie (ex. {sections}) ; code ou
+   site web → workflow « code ». Pour chaque section : un titre CONCRET,
+   l'agent responsable, l'angle, et une étiquette section_type COURTE de
+   ton choix (plusieurs sections consécutives peuvent partager la même
+   étiquette). Adapte AUSSI la taille du comité et le nombre de sections à
+   la complexité réelle de la demande : une demande simple n'a ni besoin
+   de 8 agents ni de 6 sections.
 
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"maitre": "...", "type_contenu": "...", "strategie": "...", "public": "...",

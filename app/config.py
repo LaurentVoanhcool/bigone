@@ -95,9 +95,9 @@ ENGINE_MIN_TRIES = 3
 SOURCES_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BIGONE/1.0 "
                       "(recherche locale; contact: local)")
 
-ANIM_AI_IMAGES = 14
+ANIM_AI_IMAGES = 8
 ANIM_WORDS_PER_MINUTE = 150
-ANIM_MINUTES = 10
+ANIM_MINUTES = 4
 DIALOGUE_LOT_SCENES = 10
 IMG_CONCURRENCY_FACTOR = 2
 
