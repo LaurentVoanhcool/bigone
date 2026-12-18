@@ -1,6 +1,7 @@
 """STARTRECK — serveur (production réelle) : HUD futuriste + SSE temps réel
-+ API missions + armement de la flotte à chaud (clés collées dans le HUD,
-sauvegardées dans cles.json) + service des images Agnes. Lancement :
++ API missions + armement de la flotte à chaud (clés collées dans le HUD)
++ archive des missions (lister, voir, modifier, supprimer, relancer) +
+manifest d'animation + service des images Agnes. Lancement :
 uvicorn server.main:app (depuis le dossier STARTRECK)."""
 from __future__ import annotations
 
@@ -60,6 +61,10 @@ class DemandeMission(BaseModel):
 
 class ColleCles(BaseModel):
     texte: str
+
+
+class ModifieQuestion(BaseModel):
+    question: str
 
 
 @app.on_event("startup")
@@ -128,12 +133,69 @@ async def coller_cles(d: ColleCles) -> JSONResponse:
                              "au moins une clé sk-…)"}, status_code=400)
     await BUS.publier({"type": "systeme",
                        "texte": f"Flotte armée à chaud — {n} clé(s) collée(s) "
-                       "dans le HUD et sauvegardée(s) dans cles.json.",
+                       "dans le HUD et sauvegardée(s).",
                        "cles": n})
     return JSONResponse({"cles": n, "stats": fleet.FLOTTE.stats(),
                          "armee": True})
 
 
+# ————— archive des missions —————
+@app.get("/api/historique")
+async def historique() -> JSONResponse:
+    entrees = maitre.charger_archive()
+    return JSONResponse([{"id": e["id"], "question": e["question"],
+                          "date": e.get("date"), "statut": e.get("statut"),
+                          "titre": e.get("titre", "")}
+                         for e in sorted(entrees,
+                                         key=lambda x: x["id"],
+                                         reverse=True)])
+
+
+@app.get("/api/historique/{mid}")
+async def historique_detail(mid: int) -> JSONResponse:
+    for e in maitre.charger_archive():
+        if e.get("id") == mid:
+            return JSONResponse(e)
+    return JSONResponse({"erreur": "mission inconnue dans l'archive"},
+                        status_code=404)
+
+
+@app.put("/api/historique/{mid}")
+async def historique_modifier(mid: int, d: ModifieQuestion) -> JSONResponse:
+    entrees = maitre.charger_archive()
+    for e in entrees:
+        if e.get("id") == mid:
+            if d.question.strip():
+                e["question"] = d.question.strip()
+            maitre.sauver_archive(entrees)
+            return JSONResponse({"ok": True, "question": e["question"]})
+    return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
+
+
+@app.delete("/api/historique/{mid}")
+async def historique_supprimer(mid: int) -> JSONResponse:
+    entrees = maitre.charger_archive()
+    reste = [e for e in entrees if e.get("id") != mid]
+    if len(reste) == len(entrees):
+        return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
+    maitre.sauver_archive(reste)
+    MISSIONS.pop(mid, None)
+    return JSONResponse({"ok": True, "restantes": len(reste)})
+
+
+@app.post("/api/historique/{mid}/relancer")
+async def historique_relancer(mid: int) -> JSONResponse:
+    question = ""
+    for e in maitre.charger_archive():
+        if e.get("id") == mid:
+            question = e.get("question", "")
+    if not question.strip():
+        return JSONResponse({"erreur": "mission inconnue ou question vide"},
+                            status_code=404)
+    return await creer_mission(DemandeMission(question=question))
+
+
+# ————— missions —————
 @app.post("/api/mission")
 async def creer_mission(d: DemandeMission) -> JSONResponse:
     global _COMPTEUR
@@ -154,20 +216,29 @@ async def creer_mission(d: DemandeMission) -> JSONResponse:
     return JSONResponse({"mission": mid, "contrat": mission.contrat})
 
 
-@app.get("/api/mission/{mid}")
-async def etat_mission(mid: int) -> JSONResponse:
-    mission = MISSIONS.get(mid)
-    if not mission:
-        return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
-    return JSONResponse({
-        "id": mid, "question": mission.question, "statut": mission.statut,
-        "phase": mission.phase, "contrat": mission.contrat,
-        "plan": mission.plan, "images": mission.images,
+def _etat(mission: maitre.Mission) -> dict:
+    return {
+        "id": mission.id, "question": mission.question,
+        "statut": mission.statut, "phase": mission.phase,
+        "contrat": mission.contrat, "plan": mission.plan,
+        "images": mission.images, "manifest": mission.manifest,
         "sections": [
             {"n": s["n"], "titre": s["titre"], "agent": s["agent"],
              "mots": s["mots"], "score": s.get("score")}
             for s in mission.sections],
-        "article": mission.article, "charts": mission.charts})
+        "article": mission.article, "charts": mission.charts}
+
+
+@app.get("/api/mission/{mid}")
+async def etat_mission(mid: int) -> JSONResponse:
+    mission = MISSIONS.get(mid)
+    if mission:
+        return JSONResponse(_etat(mission))
+    for e in maitre.charger_archive():
+        if e.get("id") == mid:
+            return JSONResponse({**e, "phase": "", "plan": {},
+                                 "sections": []})
+    return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
 
 
 @app.on_event("shutdown")

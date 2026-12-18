@@ -25,7 +25,7 @@ if errorlevel 1 (
   pause & exit /b 1
 )
 
-set "DEST=%USERPROFILE%\STARTRECK"
+set "DEST=%~dp0STARTRECK"
 if not exist "%DEST%" mkdir "%DEST%"
 cd /d "%DEST%"
 echo [*] Telechargement de STARTRECK depuis GitHub...
@@ -61,7 +61,9 @@ REM ---- Cles API (optionnel) : format "label|rpm|cle", separees par des virgule
 REM set STARTRECK_API_KEYS=cle-1|60|sk-xxxx,cle-2|120|sk-yyyy
 REM Sans cle : STARTRECK refuse de lancer une mission et te dit quoi remplir.
 REM Le plus simple : colle tes cles DIRECTEMENT dans le HUD (champ "Cles API",
-REM bouton ARMER LA FLOTTE) - armement a chaud + sauvegarde auto dans cles.json.
+REM bouton ARMER LA FLOTTE) - armement a chaud + sauvegarde auto dans
+REM PROFILE\STARTRECK\cles.json (hors du dossier extrait : survit aux mises a
+REM jour du .bat, tout comme l'archive des missions).
 
 echo.
 echo  ============================================

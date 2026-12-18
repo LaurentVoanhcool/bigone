@@ -99,7 +99,8 @@ class Flotte:
     def armer_texte(self, texte: str) -> int:
         """Arme la flotte depuis un texte collé dans le HUD (une clé par
         ligne, format libre : « sk-… » ou « label|rpm|sk-… »), et sauvegarde
-        automatiquement dans cles.json pour survivre au redémarrage."""
+        automatiquement dans cles.json pour survivre au redémarrage ET au
+        retéléchargement du .bat (sauvegarde hors du dossier extrait)."""
         cles = parser_cles(texte)
         if not cles:
             return 0
@@ -108,12 +109,23 @@ class Flotte:
         self._sauvegarder(cles)
         return len(self.cles)
 
-    def _sauvegarder(self, cles: list[tuple[str, str, int]]) -> None:
-        cible = CODE_DIR / "cles.json"
+    @staticmethod
+    def _chemin_sauvegarde() -> Path:
+        """L'endroit stable : PROFILE\\STARTRECK\\cles.json — jamais dans le
+        dossier extrait (bigone-main), que le .bat écrase à chaque mise à
+        jour."""
+        dossier = Path.home() / "STARTRECK"
         try:
-            cible.write_text(json.dumps(
-                {"cles": [f"{l}|{r}|{k}" for l, r, k in cles]},
-                ensure_ascii=False, indent=2), encoding="utf-8")
+            dossier.mkdir(parents=True, exist_ok=True)
+            return dossier / "cles.json"
+        except Exception:
+            return CODE_DIR / "cles.json"
+
+    def _sauvegarder(self, cles: list[tuple[str, str, int]]) -> None:
+        try:
+            self._chemin_sauvegarde().write_text(
+                json.dumps({"cles": [f"{l}|{r}|{k}" for l, r, k in cles]},
+                           ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
 
@@ -123,11 +135,11 @@ class Flotte:
         if env:
             candidats.append(Path(env))
         candidats += [
+            self._chemin_sauvegarde(),
             CODE_DIR / "cles.json",
             Path.cwd() / "cles.json",
             Path.cwd().parent / "cles.json",
             CODE_DIR.parent / "cles.json",
-            Path.home() / "STARTRECK" / "cles.json",
         ]
         vus: set[Path] = set()
         out = []

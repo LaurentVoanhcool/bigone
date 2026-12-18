@@ -1,10 +1,12 @@
 /* STARTRECK — le HUD : constellation de la flotte, agents vivants, flux
-d'événements, graphiques réels, voix de l'IA, armement de la flotte à
-chaud (clés collées directement ici). */
+d'événements, graphiques réels, DEUX VOIX (homme/femme) ancrées dans le
+contexte réel, archive des missions (voir / modifier / supprimer /
+relancer), et animation du livrable en diaporama. */
 
 const $ = (sel) => document.querySelector(sel);
 let mission = null;
 let voixActive = true;
+let voixH = null, voixF = null;
 const agents = new Map();
 
 function log(texte, classe = "") {
@@ -15,13 +17,42 @@ function log(texte, classe = "") {
   while ($("#flux").children.length > 60) $("#flux").lastChild.remove();
 }
 
-function parler(texte) {
+function chargerVoix() {
+  if (!("speechSynthesis" in window)) return;
+  const fr = speechSynthesis.getVoices().filter(v => v.lang.startsWith("fr"));
+  const toutes = fr.length ? fr : speechSynthesis.getVoices();
+  const hommes = toutes.filter(v => /paul|thomas|henri|nicolas|daniel|jerome|male|homm/i.test(v.name));
+  const femmes = toutes.filter(v => /virginie|amelie|amélie|audrey|julie|marie|celine|céline|female|femme/i.test(v.name));
+  voixH = hommes[0] || toutes[0] || null;
+  voixF = femmes[0] || toutes[1] || voixH;
+}
+if ("speechSynthesis" in window) {
+  chargerVoix();
+  speechSynthesis.onvoiceschanged = chargerVoix;
+}
+
+function parler(texte, voix = "H") {
   if (!voixActive || !("speechSynthesis" in window)) return;
   const u = new SpeechSynthesisUtterance(texte);
   u.lang = "fr-FR";
   u.rate = 1.05;
-  u.pitch = 1.0;
+  const v = voix === "F" ? voixF : voixH;
+  if (v) u.voice = v;
   speechSynthesis.speak(u);
+}
+
+function reinitialiser() {
+  mission = null;
+  agents.clear();
+  $("#escouade").innerHTML = "";
+  $("#plan").innerHTML = "";
+  $("#flux").innerHTML = "";
+  $("#livrable").innerHTML = "";
+  $("#charts").innerHTML = "";
+  $("#radar").innerHTML = "";
+  $("#courant").textContent = "";
+  $("#animer").style.display = "none";
+  $("#contrat").textContent = "Livrable : …";
 }
 
 function carteAgent(nom) {
@@ -90,6 +121,117 @@ function afficherArticle(m) {
   $("#livrable").innerHTML = html;
 }
 
+/* ————— archive des missions ————— */
+async function rafraichirHistorique() {
+  const r = await fetch("/api/historique");
+  const liste = await r.json();
+  $("#historique").innerHTML = liste.map(e =>
+    `<div class="histo" data-id="${e.id}">
+     <span class="histo-q" title="${e.question.replace(/"/g, "&quot;")}">
+       #${e.id} — ${(e.titre || e.question).slice(0, 46)}</span>
+     <span class="histo-actions">
+       <button data-a="voir">📖</button>
+       <button data-a="relancer">🔄</button>
+       <button data-a="modifier">✏️</button>
+       <button data-a="supprimer">🗑</button>
+     </span></div>`).join("")
+    || '<p class="tick">Aucune mission archivée.</p>';
+}
+
+$("#historique").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const bloc = e.target.closest(".histo");
+  const id = parseInt(bloc.dataset.id, 10);
+  const action = btn.dataset.a;
+  if (action === "voir") {
+    const m = await (await fetch(`/api/historique/${id}`)).json();
+    if (m.article) { afficherArticle(m); window.scrollTo(0, 0); }
+    return;
+  }
+  if (action === "relancer") {
+    reinitialiser();
+    await fetch(`/api/historique/${id}/relancer`, { method: "POST" });
+    return;
+  }
+  if (action === "modifier") {
+    const m = await (await fetch(`/api/historique/${id}`)).json();
+    const q = prompt("Modifier la question :", m.question || "");
+    if (q && q.trim()) {
+      await fetch(`/api/historique/${id}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q }) });
+      rafraichirHistorique();
+    }
+    return;
+  }
+  if (action === "supprimer") {
+    await fetch(`/api/historique/${id}`, { method: "DELETE" });
+    rafraichirHistorique();
+  }
+});
+
+/* ————— animation du livrable (diaporama 2 voix) ————— */
+let manifest = null, sceneIdx = 0, enLecture = false, minuterie = null;
+
+function delaiScene(t) { return Math.max(4000, Math.min(16000, (t.length / 15) * 1000)); }
+
+function montrerScene(i) {
+  if (!manifest || !manifest.length) return;
+  sceneIdx = Math.max(0, Math.min(manifest.length - 1, i));
+  const sc = manifest[sceneIdx];
+  $("#scene-img").innerHTML = sc.image
+    ? `<img src="/media/${sc.image}" alt="scène">` : "";
+  $("#scene-texte").textContent = `${sc.speaker} — ${sc.texte}`;
+  $("#p-compteur").textContent = `${sceneIdx + 1} / ${manifest.length}`;
+  $("#player-progression").style.width =
+    `${(100 * sceneIdx) / Math.max(1, manifest.length - 1)}%`;
+}
+
+function lireScene() {
+  if (!manifest || !manifest.length) return;
+  enLecture = true;
+  $("#p-play").textContent = "⏸";
+  const sc = manifest[sceneIdx];
+  if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(sc.texte);
+    u.lang = "fr-FR";
+    const v = sc.voix === "F" ? voixF : voixH;
+    if (v) u.voice = v;
+    u.onend = () => { if (enLecture) sceneSuivante(); };
+    u.onerror = () => { if (enLecture) sceneSuivante(); };
+    speechSynthesis.speak(u);
+  } else {
+    minuterie = setTimeout(sceneSuivante, delaiScene(sc.texte));
+  }
+}
+
+function sceneSuivante() {
+  if (sceneIdx + 1 >= manifest.length) { pauseScene(); return; }
+  montrerScene(sceneIdx + 1);
+  lireScene();
+}
+
+function pauseScene() {
+  enLecture = false;
+  $("#p-play").textContent = "▶";
+  if (minuterie) { clearTimeout(minuterie); minuterie = null; }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+$("#animer").addEventListener("click", () => {
+  if (!manifest || !manifest.length) return;
+  $("#player").classList.remove("cache");
+  montrerScene(0);
+  lireScene();
+});
+$("#p-play").addEventListener("click", () => enLecture ? pauseScene() : lireScene());
+$("#p-suivant").addEventListener("click", () => { pauseScene(); montrerScene(sceneIdx + 1); });
+$("#p-avant").addEventListener("click", () => { pauseScene(); montrerScene(sceneIdx - 1); });
+$("#p-fermer").addEventListener("click", () => { pauseScene(); $("#player").classList.add("cache"); });
+
+/* ————— flux SSE ————— */
 const SOURCES = new EventSource("/api/events");
 SOURCES.onmessage = (e) => {
   const ev = JSON.parse(e.data);
@@ -103,10 +245,11 @@ SOURCES.onmessage = (e) => {
       $("#mode").textContent = "NON ARMÉE";
       break;
     case "mission":
+      reinitialiser();
       mission = ev.mission;
-      log("▶ Mission n°" + ev.mission + " — " + ev.question, "sys");
       $("#contrat").textContent =
         "Livrable : " + (ev.contrat ? ev.contrat.type : "…");
+      log("▶ Mission n°" + ev.mission + " — " + ev.question, "sys");
       break;
     case "plan":
       $("#plan").innerHTML = ev.plan.plan.map(
@@ -145,10 +288,13 @@ SOURCES.onmessage = (e) => {
       log("★ Livrable terminé en " + ev.duree + " s", "sys");
       afficherArticle(ev);
       (ev.charts || []).forEach(pousserChart);
+      manifest = ev.manifest || [];
+      $("#animer").style.display = manifest.length ? "block" : "none";
+      rafraichirHistorique();
       break;
     case "tts":
-      parler(ev.texte);
-      $("#parole").textContent = "🔊 " + ev.texte;
+      parler(ev.texte, ev.voix || "H");
+      $("#parole").textContent = (ev.voix === "F" ? "👩 " : "👨 ") + ev.texte;
       break;
     case "erreur":
       log("✖ " + ev.texte, "err");
@@ -156,6 +302,7 @@ SOURCES.onmessage = (e) => {
   }
 };
 
+/* ————— actions ————— */
 async function armer() {
   const texte = $("#cles").value.trim();
   if (!texte) { log("⚠ Colle au moins une clé sk-… dans le champ.", "err"); return; }
@@ -173,10 +320,7 @@ async function armer() {
 async function lancer() {
   const question = $("#question").value.trim();
   if (!question) return;
-  $("#livrable").innerHTML = "";
-  $("#charts").innerHTML = "";
-  $("#radar").innerHTML = "";
-  $("#plan").innerHTML = "";
+  reinitialiser();
   const r = await fetch("/api/mission", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -213,3 +357,4 @@ fetch("/api/flotte").then(r => r.json()).then(f => {
       'champ ci-dessous, puis ARMER — ou remplis cles.json.</div>';
   }
 });
+rafraichirHistorique();
