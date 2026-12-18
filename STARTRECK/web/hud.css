@@ -87,6 +87,21 @@ textarea#question:focus { outline: none; border-color: var(--neon);
   border: 1px solid var(--neon); border-radius: 10px;
 }
 #go:hover { box-shadow: 0 0 18px rgba(79,209,255,.4); }
+textarea#cles {
+  width: 100%; min-height: 70px; resize: vertical;
+  background: rgba(3, 8, 16, .8); color: var(--texte);
+  border: 1px solid var(--bord); border-radius: 10px; padding: 8px;
+  font: 12px/1.5 monospace;
+}
+textarea#cles:focus { outline: none; border-color: var(--neon);
+  box-shadow: 0 0 14px rgba(79,209,255,.25); }
+#armer {
+  width: 100%; margin-top: 8px; padding: 8px; cursor: pointer;
+  background: rgba(71,230,168,.15); color: var(--texte);
+  font-weight: 700; letter-spacing: .18em;
+  border: 1px solid #47e6a8; border-radius: 10px;
+}
+#armer:hover { box-shadow: 0 0 18px rgba(71,230,168,.4); }
 #plan .etape { font-size: .82rem; margin: 6px 0; color: var(--texte); }
 #plan .num { color: var(--neon); font-weight: 700; margin-right: 6px; }
 #plan em { color: var(--sombre); font-size: .75rem; }
