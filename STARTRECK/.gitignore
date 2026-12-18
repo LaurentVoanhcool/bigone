@@ -1,0 +1,7 @@
+# Secrets et sorties locaux : ne JAMAIS committer
+cles.json
+media/
+.venv/
+bigone.zip
+bigone-main/
+__pycache__/
