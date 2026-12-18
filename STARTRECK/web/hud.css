@@ -1,0 +1,150 @@
+/* STARTRECK — tableau de bord futuriste : verre noir, néons froids,
+ scanline, anneaux d'agents pulsants. */
+:root {
+  --fond: #05080f;
+  --panneau: rgba(12, 22, 38, .82);
+  --bord: rgba(79, 209, 255, .28);
+  --neon: #4fd1ff;
+  --texte: #d7ecf7;
+  --sombre: #7fb8d8;
+  --alerte: #ff5d73;
+  --ok: #47e6a8;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background:
+    radial-gradient(1200px 600px at 70% -10%, rgba(79,209,255,.09), transparent),
+    radial-gradient(900px 500px at 10% 110%, rgba(71,230,168,.06), transparent),
+    var(--fond);
+  color: var(--texte);
+  font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+  min-height: 100vh;
+  position: relative;
+}
+body::after {
+  content: "";
+  position: fixed; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg, transparent 0 2px, rgba(79,209,255,.015) 2px 3px);
+}
+header {
+  display: flex; align-items: center; gap: 18px;
+  padding: 14px 26px;
+  border-bottom: 1px solid var(--bord);
+  background: linear-gradient(180deg, rgba(79,209,255,.06), transparent);
+}
+.logo {
+  font-weight: 800; letter-spacing: .35em; font-size: 1.15rem;
+  color: var(--neon); text-shadow: 0 0 18px rgba(79,209,255,.6);
+}
+#mode {
+  font-size: .72rem; letter-spacing: .2em; color: var(--ok);
+  border: 1px solid rgba(71,230,168,.4); border-radius: 999px;
+  padding: 3px 12px;
+}
+#contrat { font-size: .85rem; color: var(--sombre); }
+#voix {
+  margin-left: auto; cursor: pointer; background: none;
+  border: 1px solid var(--bord); color: var(--texte);
+  border-radius: 8px; padding: 6px 14px; font-size: .8rem;
+}
+#voix:hover { border-color: var(--neon); }
+.grille {
+  display: grid; gap: 16px; padding: 18px 26px;
+  grid-template-columns: 300px 1fr 340px;
+  grid-template-areas: "saisie livrable flux" "escouade livrable flux"
+                       "flotte livrable flux";
+}
+.panneau {
+  background: var(--panneau);
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  padding: 14px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 0 24px rgba(79,209,255,.05) inset;
+}
+.panneau h3 {
+  font-size: .72rem; letter-spacing: .25em; color: var(--sombre);
+  text-transform: uppercase; margin-bottom: 10px;
+}
+.zone-saisie { grid-area: saisie; }
+.escouade { grid-area: escouade; }
+.flotte-zone { grid-area: flotte; }
+.flux-zone { grid-area: flux; }
+.livrable-zone { grid-area: livrable; }
+textarea#question {
+  width: 100%; min-height: 90px; resize: vertical;
+  background: rgba(3, 8, 16, .8); color: var(--texte);
+  border: 1px solid var(--bord); border-radius: 10px; padding: 10px;
+  font: inherit; font-size: .9rem;
+}
+textarea#question:focus { outline: none; border-color: var(--neon);
+  box-shadow: 0 0 14px rgba(79,209,255,.25); }
+#go {
+  width: 100%; margin-top: 10px; padding: 10px; cursor: pointer;
+  background: linear-gradient(90deg, rgba(79,209,255,.25), rgba(71,230,168,.18));
+  color: var(--texte); font-weight: 700; letter-spacing: .18em;
+  border: 1px solid var(--neon); border-radius: 10px;
+}
+#go:hover { box-shadow: 0 0 18px rgba(79,209,255,.4); }
+#plan .etape { font-size: .82rem; margin: 6px 0; color: var(--texte); }
+#plan .num { color: var(--neon); font-weight: 700; margin-right: 6px; }
+#plan em { color: var(--sombre); font-size: .75rem; }
+.agent {
+  display: flex; align-items: center; gap: 10px; margin: 10px 0;
+  padding: 8px; border-radius: 10px; border: 1px solid transparent;
+  transition: all .3s;
+}
+.agent .anneau {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--sombre); flex: none;
+}
+.agent.actif { border-color: var(--bord); background: rgba(79,209,255,.06); }
+.agent.actif .anneau {
+  border-color: var(--neon);
+  animation: pulse 1s infinite;
+  box-shadow: 0 0 12px rgba(79,209,255,.7);
+}
+.agent.fini .anneau { border-color: var(--ok); background: rgba(71,230,168,.3); }
+.agent .nom { font-weight: 600; font-size: .85rem; }
+.agent .etat { font-size: .72rem; color: var(--sombre); margin-left: auto; }
+@keyframes pulse { 50% { transform: scale(1.45); opacity: .6; } }
+.cle {
+  font-size: .74rem; color: var(--sombre); border: 1px solid var(--bord);
+  border-radius: 8px; padding: 6px 9px; margin: 6px 0;
+}
+.cle.malade { border-color: var(--alerte); color: var(--alerte); }
+.cle b { color: var(--texte); }
+#flux { max-height: 60vh; overflow-y: auto; }
+#flux .tick { font-size: .78rem; padding: 5px 2px; color: var(--sombre);
+  border-bottom: 1px dashed rgba(79,209,255,.08); }
+#flux .tick.sys { color: var(--neon); }
+#flux .tick.err { color: var(--alerte); }
+#radar { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
+.jauge-moteur {
+  width: 16px; height: 16px; border-radius: 4px;
+  border: 1px solid var(--bord);
+}
+.jauge-moteur.plein { background: var(--neon);
+  box-shadow: 0 0 10px rgba(79,209,255,.8); }
+#livrable { line-height: 1.65; font-size: .95rem; }
+#livrable h1 { color: var(--neon); margin-bottom: 12px; font-size: 1.4rem; }
+#livrable h2 { color: var(--texte); margin: 18px 0 8px; font-size: 1.05rem;
+  border-left: 3px solid var(--neon); padding-left: 10px; }
+#livrable ul { margin: 8px 0 8px 22px; }
+#livrable p { margin: 8px 0; }
+#livrable b { color: var(--neon); }
+#parole {
+  position: fixed; bottom: 0; left: 0; right: 0;
+  padding: 10px 26px; font-size: .82rem; color: var(--texte);
+  background: rgba(5, 8, 15, .92); border-top: 1px solid var(--bord);
+  min-height: 38px;
+}
+.chart { margin: 14px 0; padding: 10px;
+  background: rgba(3, 8, 16, .5); border-radius: 10px; }
+.note-chart { font-size: .72rem; color: var(--sombre); margin-top: 6px; }
+#courant { font-size: .8rem; color: var(--neon); min-height: 18px; }
+@media (max-width: 1100px) {
+  .grille { grid-template-columns: 1fr;
+    grid-template-areas: "saisie" "escouade" "livrable" "flux" "flotte"; }
+}
