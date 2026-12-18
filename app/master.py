@@ -16,7 +16,67 @@ def _workflows_text() -> str:
 
 
 def _fallback(question: str, context: str, pages: int = 5) -> dict:
+    """Plan de secours rule-based, MAIS aligné sur l'intention réelle de
+    l'utilisateur : un roman doit partir en workflow longform avec des
+    parties d'œuvre, un projet logiciel en workflow code, jamais un plan
+    d'article sur une demande créative."""
     domain = question.strip().rstrip("?")[:80] or "sujet général"
+    intent = config.detect_intent(question)
+    if intent == "code":
+        return {
+            "maitre": "Architecte logiciel en chef",
+            "type_contenu": "projet logiciel complet",
+            "strategie": "architecte → fichiers générés → QA d'intégration",
+            "public": "utilisateur du logiciel",
+            "workflow": "code",
+            "workflow_raison": "plan de secours : demande de code détectée",
+            "agents": [{"name": "Architecte logiciel", "domain": domain,
+                        "angle": "structure du projet et choix techniques",
+                        "justification": "recrutement de secours"}],
+            "plan": [{"n": 1, "title": f"Projet : {domain}", "agent":
+                      "Architecte logiciel", "section_type": "code",
+                      "angle": "concevoir le projet complet"}],
+        }
+    if intent == "creation":
+        n_parts = max(2, min(5, pages))
+        progression = ["l'irruption : plante le décor, la voix, le mystère",
+                       "l'enchaînement : l'intrigue se noue, les personnages "
+                       "agissent et parlent",
+                       "la montée : tension, révélation, bascule",
+                       "le creux de l'œuvre : la partie la plus sombre ou la "
+                       "plus vraie",
+                       "l'ouverture finale : la partie qui donne envie de la "
+                       "suite ou referme l'œuvre"]
+        return {
+            "maitre": "Écrivain en chef",
+            "type_contenu": "œuvre de création (roman, polar, nouvelle…)",
+            "strategie": "les parties de l'œuvre s'écrivent dans l'ordre, "
+                         "chacune prolonge la précédente ; la vérité "
+                         "documentaire sert le récit, jamais l'inverse",
+            "public": "lecteur de fiction exigeant",
+            "workflow": "longform",
+            "workflow_raison": "plan de secours : demande de création "
+                               "détectée → écriture séquentielle de l'œuvre",
+            "agents": [
+                {"name": "Romancier", "domain": domain,
+                 "angle": "la plume : narration, rythme, style",
+                 "justification": "recrutement de secours"},
+                {"name": "Scénariste", "domain": domain,
+                 "angle": "les scènes et les dialogues incarnés",
+                 "justification": "recrutement de secours"},
+                {"name": "Documentaliste", "domain": domain,
+                 "angle": "la vérité d'époque et des lieux réels mobilisés",
+                 "justification": "recrutement de secours"},
+            ],
+            "plan": [
+                {"n": i + 1, "agent": ["Romancier", "Scénariste",
+                                       "Documentaliste"][i % 3],
+                 "section_type": "récit",
+                 "title": f"{domain} — partie {i + 1}/{n_parts}",
+                 "angle": progression[i % len(progression)]}
+                for i in range(n_parts)
+            ],
+        }
     angles = ["les faits établis", "les mécanismes en jeu",
               "les enjeux de fond", "les acteurs et leurs intérêts",
               "les voies de sortie"]
@@ -94,8 +154,27 @@ async def plan(mission_id: int, llm) -> dict:
             data = None
     if not _plan_valide(data):
         log_event(mission_id, "IA MAÎTRE",
-                  "Réponse inexploitable (même après réparation) : "
-                  "plan de secours rule-based", "warn")
+                  "Réparation impossible → dernier essai avec la consigne "
+                  "complète", "warn")
+        try:
+            raw2 = await llm(mission_id, "IA MAÎTRE", [
+                {"role": "system",
+                 "content": agents.get("MAITRE").format(
+                    question=question, context=camp["context"] or "(aucun)",
+                    min_agents=3, max_agents=config.MAX_AGENTS,
+                    workflows=_workflows_text(), n_sections=pages,
+                    sections=", ".join(config.SECTION_ORDER))
+                 + "\nRAPPEL ABSOLU : ta réponse doit être UNIQUEMENT le JSON "
+                 "brut, sans aucun texte avant ni après."}],
+                max_tokens=2400, temperature=0.4, strong=True)
+            data = extract_json(raw2)
+        except Exception:  # noqa: BLE001 — le fallback prend le relais
+            data = None
+    if not _plan_valide(data):
+        log_event(mission_id, "IA MAÎTRE",
+                  "Réponse inexploitable (3 tentatives) : plan de secours "
+                  f"rule-based (intention détectée : "
+                  f"{config.detect_intent(question)})", "warn")
         data = _fallback(question, camp["context"], pages)
     workflow = data.get("workflow") if data.get("workflow") in config.WORKFLOWS \
         else config.DEFAULT_WORKFLOW

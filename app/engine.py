@@ -124,6 +124,22 @@ async def _reformulate(mission_id: int) -> dict:
     return sous
 
 
+CREATION_TYPES = ("roman", "polar", "nouvelle", "conte", "fiction", "récit",
+                  "scénario", "poème", "poésie", "théâtre", "thriller")
+
+
+def _is_creation(mview: dict, workflow: str) -> bool:
+    """La mission produit-elle une ŒUVRE (fiction, grande forme narrative)
+    plutôt qu'un article ? Le pipeline s'adapte : prompts d'écriture, comité
+    de lecture littéraire, assemblage d'œuvre — plus de grille d'article."""
+    if workflow == "code":
+        return False
+    if workflow == "longform":
+        return True
+    return any(t in (mview.get("type_contenu") or "").lower()
+               for t in CREATION_TYPES)
+
+
 async def _produce_one(mission_id: int, part: dict, agent: dict,
                        mview: dict, prefs: str, resume: str = "") -> None:
     conn = db()
@@ -141,8 +157,10 @@ async def _produce_one(mission_id: int, part: dict, agent: dict,
     sources_txt = "\n".join(
         f"- [{s['kind']}] {s['title']} — {s['url']}"
         for s in research.sources_for(mission_id, limit=25)) or "(aucune trace)"
+    creation = _is_creation(mview, camp["workflow"] or config.DEFAULT_WORKFLOW)
+    prompt_name = "EXPERT_CREATION" if creation else "EXPERT"
     content = await _llm_long(mission_id, agent["name"], [
-        {"role": "system", "content": agents.get("EXPERT").format(
+        {"role": "system", "content": agents.get(prompt_name).format(
             name=agent["name"], domain=agent["domain"], angle=agent["angle"],
             question=question,
             context=camp["context"] or "(aucun)",
@@ -258,9 +276,11 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
     question = camp["question_claire"] or camp["question"]
     conn = db()
     content = part["content"] or ""
+    creation = _is_creation(mview, camp["workflow"] or config.DEFAULT_WORKFLOW)
+    critique_name = "CRITIQUE_CREATION" if creation else "CRITIQUE"
     for round_i in range(config.REWRITE_MAX_ROUNDS + 1):
         raw = await _llm(mission_id, "COMITÉ DE LECTURE", [
-            {"role": "system", "content": agents.get("CRITIQUE").format(
+            {"role": "system", "content": agents.get(critique_name).format(
                 question=question, title=part["title"],
                 agent=part["agent"], texte=content[:8000],
                 style_ref=config.STYLE_LINE,
@@ -349,10 +369,12 @@ async def _assemble(mission_id: int, mview: dict) -> None:
         if budget <= 0:
             break
     sections_detail = "\n\n".join(detail) or "(sections indisponibles)"
+    creation = _is_creation(mview, workflow)
     data: dict = {}
     try:
+        editeur_name = "EDITEUR_CREATION" if creation else "EDITEUR"
         raw = await _llm(mission_id, "ÉDITEUR", [
-            {"role": "system", "content": agents.get("EDITEUR").format(
+            {"role": "system", "content": agents.get(editeur_name).format(
                 done=len(parts), question=question,
                 type_contenu=mview.get("type_contenu", ""),
                 public=mview.get("public", ""),
@@ -369,35 +391,47 @@ async def _assemble(mission_id: int, mview: dict) -> None:
     if not data:
         log_event(mission_id, "ÉDITEUR",
                   "Repli rule-based : édito assemblé depuis les sections", "warn")
-        data = {
-            "titre": question[:200],
-            "chapo": f"{len(parts)} sections produites par le comité multi-agents.",
-            "edito": "Ce dossier a été produit par un comité d'experts recrutés "
-                     f"spécifiquement pour la question « {question} ».",
-            "conclusion": "",
-            "sections_intro": {s: "" for s in section_types},
-        }
+        if creation:
+            data = {"titre": question[:200], "chapo": "", "edito": "",
+                    "conclusion": "", "sections_intro": {}}
+        else:
+            data = {
+                "titre": question[:200],
+                "chapo": f"{len(parts)} sections produites par le comité multi-agents.",
+                "edito": "Ce dossier a été produit par un comité d'experts recrutés "
+                         f"spécifiquement pour la question « {question} ».",
+                "conclusion": "",
+                "sections_intro": {s: "" for s in section_types},
+            }
 
     article_html_parts = [f"<h1>{data.get('titre', question)}</h1>",
                           f"<p class=chapo>{data.get('chapo', '')}</p>",
                           f"<div class=edito>{data.get('edito', '')}</div>"]
-    for s in section_types:
-        intro = (data.get("sections_intro") or {}).get(s, "")
-        article_html_parts.append(f"<h2>{s}</h2>")
-        if intro:
-            article_html_parts.append(f"<p class=chapo>{intro}</p>")
-        for p in [x for x in parts if x["section_type"] == s]:
+    if creation:
+        for p in parts:
             paras = "".join(f"<p>{q}</p>"
-                            for q in (p["content"] or "").split("\n\n") if q.strip())
+                            for q in (p["content"] or "").split("\n\n")
+                            if q.strip())
             article_html_parts.append(
-                f"<article><h3>{p['n']}. {p['title']}</h3>"
-                f"<p class=meta>{p['agent']}"
-                + (f" — {p['score']}/10" if p["score"] is not None else "")
-                + f"</p>{paras}</article>")
+                f"<article><h3>{p['title']}</h3>{paras}</article>")
+    else:
+        for s in section_types:
+            intro = (data.get("sections_intro") or {}).get(s, "")
+            article_html_parts.append(f"<h2>{s}</h2>")
+            if intro:
+                article_html_parts.append(f"<p class=chapo>{intro}</p>")
+            for p in [x for x in parts if x["section_type"] == s]:
+                paras = "".join(f"<p>{q}</p>"
+                                for q in (p["content"] or "").split("\n\n") if q.strip())
+                article_html_parts.append(
+                    f"<article><h3>{p['n']}. {p['title']}</h3>"
+                    f"<p class=meta>{p['agent']}"
+                    + (f" — {p['score']}/10" if p["score"] is not None else "")
+                    + f"</p>{paras}</article>")
     if data.get("conclusion"):
         article_html_parts.append(f"<h2>Conclusion</h2><p>{data['conclusion']}</p>")
     sources = research.sources_for(mission_id, limit=30)
-    if sources:
+    if sources and not creation:
         liens = "".join(
             f'<li><a href="{s["url"]}">{s["title"]}</a> <span class=meta>'
             f'[{s["kind"]}]</span></li>'
@@ -411,9 +445,10 @@ async def _assemble(mission_id: int, mview: dict) -> None:
          data.get("edito", "")]
         + [p["content"] or "" for p in parts]
         + ([f"## Conclusion", data["conclusion"]] if data.get("conclusion") else [])
-        + ([f"## Sources consultées"] + [
+        + (([f"## Sources consultées"] + [
             f"- [{s['title']}]({s['url']}) ({s['kind']})"
-            for s in sources if s["url"]] if any(s["url"] for s in sources) else []))
+            for s in sources if s["url"]])
+           if any(s["url"] for s in sources) and not creation else []))
 
     rapport = _rapport_rule_based(camp, parts, mview)
     db().execute(
@@ -463,7 +498,8 @@ async def _run_impl(mission_id: int) -> None:
         (sous_early or []) + [p["angle"] for p in conn.execute(
             "SELECT DISTINCT angle FROM parts WHERE mission_id = ? AND angle"
             " != ''", (mission_id,)).fetchall()])
-    if not redo and workflow != "code":
+    if not redo and workflow != "code" \
+            and not _is_creation(mview, workflow):
         n_sources = conn.execute(
             "SELECT COUNT(*) FROM sources WHERE mission_id = ?",
             (mission_id,)).fetchone()[0]
@@ -525,7 +561,13 @@ async def _run_impl(mission_id: int) -> None:
                 "SELECT * FROM parts WHERE mission_id = ? AND content IS NOT NULL"
                 " ORDER BY n", (mission_id,)).fetchall()]
             _set(mission_id, phase="fact-check")
-            await _factcheck(mission_id)
+            if not _is_creation(mview, workflow):
+                await _factcheck(mission_id)
+            else:
+                log_event(mission_id, "FACT-CHECKER",
+                          "Œuvre de création : fact-check désactivé (la "
+                          "justesse documentaire est du ressort des experts)",
+                          "ok")
             if workflow == "debat":
                 _set(mission_id, phase="débat contradictoire")
                 names = list(agents_rows)

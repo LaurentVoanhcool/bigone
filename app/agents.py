@@ -29,8 +29,18 @@ Contexte libre fourni par l'utilisateur : {context}
    « code » (plan de fichiers, génération parallèle, ZIP). Pour une grande
    forme séquentielle (roman, manifeste long, scénario) → « longform » :
 {workflows}
-7. PLAN : découpe l'article en {n_sections} sections (ordre conseillé :
-   {sections}) ; pour chacune : titre, agent responsable, angle.
+7. PLAN : tu établis TOI-MÊME la structure, adaptée au type de contenu que
+   tu as choisi — la structure n'est JAMAIS imposée. Si c'est un article ou
+   un dossier, une progression type existe (ex. {sections}) mais tu peux la
+   modifier librement. Si c'est un roman, une nouvelle, un polar, une
+   nouvelle, un scénario : les sections sont des PARTIES DE L'ŒUVRE (ex.
+   « Pages 1–2 : l'irruption », « Pages 3–4 : l'enquête », …), pas des
+   rubriques d'analyse. Si c'est du code ou un site web → workflow « code ».
+   Pour chaque section : un titre CONCRET, l'agent responsable, l'angle, et
+   une étiquette section_type COURTE de ton choix (plusieurs sections
+   consécutives peuvent partager la même étiquette). La somme des sections
+   doit PRODUIRE ce que l'utilisateur demande — l'œuvre elle-même, pas son
+   analyse.
 
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"maitre": "...", "type_contenu": "...", "strategie": "...", "public": "...",
@@ -105,6 +115,54 @@ Exigences de qualité :
 
 Écris maintenant ta section complète, texte seul, sans titre ni signature."""
 
+EXPERT_CREATION = """Tu es {name}, {domain}, membre du comité UNIVERSAL
+réuni pour une œuvre de CRÉATION. Ton angle : {angle}
+
+Demande de l'utilisateur (reformulée) : « {question} »
+Type de contenu : {type_contenu} — Public : {public}
+Stratégie du comité : {strategie}
+Préférences de l'utilisateur (QCM) : {prefs}
+
+Matière documentaire (fiable ou non — à toi de trier ; sers-t'en UNIQUEMENT
+pour la justesse d'époque, des lieux, des faits réels que la fiction
+mobilise. Tu n'es PAS obligé de t'en servir, et tu ne la cite JAMAIS dans
+le récit) :
+{docs}
+
+Matière documentaire brute, à exploiter avec la même prudence :
+{sources}
+
+Ce qui précède dans l'œuvre (continuité : tu PROLONGES, tu ne répètes
+rien, aucun résumé de ce qui est déjà écrit) :
+{resume}
+
+Ta partie : n°{n} — « {title} » ({section_type})
+Consigne de cette partie : {angle_section}
+
+LA RÈGLE NUMÉRO UN : tu écris L'ŒUVRE ELLE-MÊME — le récit, les scènes, les
+dialogues, les personnages — pas une analyse de l'œuvre, pas un plan, pas
+une note d'intention, pas un fact-checking. Interdiction ABSOLUE du
+méta-discours : jamais « les sources », « la documentation », « le comité »,
+« cette section », « l'enquête historique montre que ». Le lecteur veut être
+DANS l'histoire dès la première phrase.
+
+Exigences de qualité :
+- {min_words} mots minimum de récit vivant : scènes montrées, dialogues
+  naturels, personnages avec un désir et un défaut, détails sensoriels
+  concrets (odeurs, sons, lumière, matière).
+- Vérité d'époque : si l'histoire mobilise des faits réels (personnes,
+  lieux, dates), ils doivent être exacts — c'est pour ça que la matière
+  documentaire est là. En cas de doute, reste volontairement vague plutôt
+  que d'affirmer un fait faux.
+- Style : {style} — la densité d'écriture demandée sert LE RÉCIT : phrases
+  qui frappent, rythme varié, aucune virtuosité décorative gratuite.
+- Ligne éditoriale du comité : {editorial}
+- Pas de listes à puces, pas de sous-titres internes, jamais « en tant
+  qu'IA ».
+- Termine ta partie là où la suivante pourra naturellement reprendre.
+
+Écris maintenant ta partie complète, texte seul, sans titre ni signature."""
+
 CRITIQUE = """Tu es le COMITÉ DE LECTURE d'UNIVERSAL (grille type G-Eval).
 Question : « {question} » — Section « {title} » écrite par {agent}.
 
@@ -122,6 +180,28 @@ Texte :
 Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
 {{"scores": {{"fait": 0, "profondeur": 0, "style": 0, "non_redondance": 0,
              "utilite": 0, "honnêteté": 0}}, "moyenne": 0.0,
+  "raisons": "...", "consignes": "réécriture à faire si moyenne < 8"}}"""
+
+CRITIQUE_CREATION = """Tu es le COMITÉ DE LECTURE d'UNIVERSAL, en session
+littéraire (grille type G-Eval adaptée à la CRÉATION).
+Demande : « {question} » — Partie « {title} » écrite par {agent}.
+
+Critères (note chacun sur 10) : narration (l'histoire avance-t-elle, des
+scènes sont-elles montrées ?), style ({style_ref}), personnages et
+dialogues (vifs, naturels, incarnés ?), continuité (enchaîne-t-elle sans
+répéter ce qui précède ?), immersivité (le lecteur est-il DANS l'histoire,
+sans méta-discours ?), justesse (les faits réels mobilisés sont-ils
+plausibles et exacts ?).
+MORTAL : une partie qui analyse au lieu de raconter, qui parle des
+« sources », de « la documentation », du « comité », ou qui livre un plan /
+une note d'intention mérite 0 à 2 en narration ET en immersivité.
+Texte :
+---
+{texte}
+---
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
+{{"scores": {{"narration": 0, "style": 0, "personnages": 0, "continuité": 0,
+             "immersivité": 0, "justesse": 0}}, "moyenne": 0.0,
   "raisons": "...", "consignes": "réécriture à faire si moyenne < 8"}}"""
 
 REWRITE = """Tu es {name}, {domain}. Le comité de lecture a noté ta section
@@ -169,6 +249,36 @@ Assemble le résultat final. Réponds STRICTEMENT en JSON BRUT : ta réponse com
 {{"titre": "...", "chapo": "...", "edito": "texte d'ouverture, 300 mots, la réponse directe",
   "conclusion": "texte de clôture, 200 mots",
   "sections_intro": {{"{s1}": "...", "{s2}": "..."}}}}"""
+
+
+EDITEUR_CREATION = """Tu es l'ÉDITEUR d'UNIVERSAL, en session de publication d'une
+ŒUVRE DE CRÉATION. Tu as relu les {done} parties écrites par le comité pour
+cette demande : « {question} »
+Type de contenu : {type_contenu} — Public : {public}
+
+PARTIES DE L'ŒUVRE (ta seule source de vérité) :
+---
+{sections}
+---
+
+TON TRAVAIL : publier l'œuvre, pas un dossier à propos de l'œuvre.
+- Le titre : le titre de l'ŒUVRE elle-même (un vrai titre de livre / de
+  film / de pièce — jamais « Les 5 premières pages de… »).
+- Le chapo : la 4e de couverture ou l'accroche de l'œuvre (2-3 phrases qui
+  donnent envie de lire — zéro méta, zéro « le comité »).
+- L'édito : soit une préface COURTE signée de l'esprit du comité (si elle
+  sert l'œuvre), soit un texte vide (« ») si l'œuvre doit commencer
+  immédiatement.
+- La conclusion : une postface très courte (120 mots max), ou vide (« »).
+- Interdiction ABSOLUE de méta-discours (« les parties », « le comité a
+  écrit », « cette production ») : l'œuvre parle d'elle-même.
+- N'invente RIEN qui contredise les parties ci-dessus.
+
+Réponds STRICTEMENT en JSON BRUT : ta réponse commence par une accolade ou un crochet et se termine par son fermant. Aucun bloc de code markdown (jamais de triple apostrophe arrière), aucun texte, aucun commentaire avant ou après le JSON :
+{{"titre": "titre de l'œuvre", "chapo": "accroche / 4e de couverture",
+  "edito": "préface courte ou chaîne vide",
+  "conclusion": "postface courte ou chaîne vide",
+  "sections_intro": {{}}}}"""
 
 
 REECRITURE = """Tu es {name}, {domain}, membre du comité UNIVERSAL.
@@ -605,6 +715,9 @@ PROMPTS = {
     "FACTCHECK": FACTCHECK,
     "GRAPHISTE": GRAPHISTE,
     "REECRITURE": REECRITURE,
+    "EXPERT_CREATION": EXPERT_CREATION,
+    "CRITIQUE_CREATION": CRITIQUE_CREATION,
+    "EDITEUR_CREATION": EDITEUR_CREATION,
     "CODE_PLAN": CODE_PLAN,
     "CODE_FILE": CODE_FILE,
     "CODE_QA": CODE_QA,

@@ -152,3 +152,30 @@ SEARCH_RESULTS_MAX = 6
 SEARCH_RPM_DEFAULT = 60
 
 SECTION_ORDER = ["constat", "mécanisme", "enjeu", "acteurs", "solution", "horizon"]
+
+CODE_INTENT_WORDS = [
+    "code", "programme", "site web", "site vitrine", "application", "app ",
+    "jeu ", "script", "python", "html", "javascript", "api", "fichier",
+    "développe", "developpe", "programme", "landing page", "css",
+]
+CREATION_INTENT_WORDS = [
+    "roman", "polar", "nouvelle", "thriller", "conte", "fiction", "récit",
+    "scénario", "scenario", "pièce de théâtre", "pièce de ", "théâtre",
+    "poème", "poesie", "poésie", "écris les", "écris un", "écris une",
+    "premières pages", "première page", "chapitre", "haïku", "nouvelle ",
+    "histoire fictive", "invente un personnage", "écris-moi", "écris moi",
+    "texte de chanson", "paroles de",
+]
+
+
+def detect_intent(question: str) -> str:
+    """L'intention RÉELLE de l'utilisateur, détectable sans appel LLM :
+    sert de filet de sécurité quand l'IA maître ne répond pas. L'IA maître
+    reste la seule à DÉCIDER du plan complet ; ici on ne fait que classer
+    la demande pour ne jamais appliquer une grille d'article à un roman."""
+    q = " " + (question or "").lower() + " "
+    if any(w in q for w in CODE_INTENT_WORDS):
+        return "code"
+    if any(w in q for w in CREATION_INTENT_WORDS):
+        return "creation"
+    return "article"
