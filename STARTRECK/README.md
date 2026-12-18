@@ -10,7 +10,8 @@ ton endpoint Agnes AI (`apihub.agnes-ai.com/v1`) — texte `agnes-3.0-flash`
 Télécharge **[STARTRECK.bat](STARTRECK.bat)**, double-clique. C'est tout :
 
 1. vérifie Python 3.10+, curl et tar (fournis avec Windows 10/11) ;
-2. télécharge la dernière version depuis GitHub dans `%USERPROFILE%\STARTRECK` ;
+2. télécharge la dernière version depuis GitHub **dans le dossier du .bat**
+   (sous-dossier `STARTRECK\`) ;
 3. crée un environnement Python isolé et installe les dépendances ;
 4. ouvre le tableau de bord sur **http://127.0.0.1:7890**.
 

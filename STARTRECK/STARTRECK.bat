@@ -25,7 +25,9 @@ if errorlevel 1 (
   pause & exit /b 1
 )
 
-set "DEST=%USERPROFILE%\STARTRECK"
+REM ---- Installation DANS LE DOSSIER DU .BAT (sous-dossier STARTRECK) ----
+set "DEST=%~dp0STARTRECK"
+echo [*] Destination : %DEST%
 if not exist "%DEST%" mkdir "%DEST%"
 cd /d "%DEST%"
 echo [*] Telechargement de STARTRECK depuis GitHub...
@@ -59,12 +61,13 @@ if errorlevel 1 (
 
 REM ---- Cles API (optionnel) : format "label|rpm|cle", separees par des virgules
 REM set STARTRECK_API_KEYS=cle-1|60|sk-xxxx,cle-2|120|sk-yyyy
-REM Sans cle : STARTRECK demarre en MODE DEMO (tableau de bord complet, contenu simule).
+REM Sans cle : STARTRECK refuse de lancer une mission et te dit quoi remplir.
 REM Pour la production reelle : copie cles.exemple.json en cles.json dans ce dossier.
 
 echo.
 echo  ============================================
 echo   STARTRECK pret : http://127.0.0.1:7890
+echo   Installation : %DEST%
 echo   Ferme cette fenetre pour arreter.
 echo  ============================================
 echo.
