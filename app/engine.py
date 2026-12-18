@@ -342,6 +342,41 @@ async def _review_one(mission_id: int, part: dict, mview: dict,
     conn.commit()
 
 
+def _inline_md(t: str) -> str:
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"<i>\1</i>", t)
+    return t
+
+
+def _md_html(text: str) -> str:
+    """Mini-markdown des textes publiés : listes à puces (*, -, •), gras,
+    italique, séparations de paragraphes — une liste ne finit plus en un
+    seul pavé <p> illisible."""
+    out: list[str] = []
+    in_list = False
+    for ln in (text or "").strip().split("\n"):
+        l = ln.strip()
+        if not l:
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            continue
+        m = re.match(r"^(\*|-|•)\s+(.*)", l)
+        if m:
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{_inline_md(m.group(2))}</li>")
+            continue
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+        out.append(f"<p>{_inline_md(l)}</p>")
+    if in_list:
+        out.append("</ul>")
+    return "\n".join(out)
+
+
 async def _assemble(mission_id: int, mview: dict) -> None:
     conn = db()
     parts = [dict(r) for r in conn.execute(
@@ -406,12 +441,10 @@ async def _assemble(mission_id: int, mview: dict) -> None:
 
     article_html_parts = [f"<h1>{data.get('titre', question)}</h1>",
                           f"<p class=chapo>{data.get('chapo', '')}</p>",
-                          f"<div class=edito>{data.get('edito', '')}</div>"]
+                          f"<div class=edito>{_md_html(data.get('edito', ''))}</div>"]
     if creation:
         for p in parts:
-            paras = "".join(f"<p>{q}</p>"
-                            for q in (p["content"] or "").split("\n\n")
-                            if q.strip())
+            paras = _md_html(p["content"] or "")
             article_html_parts.append(
                 f"<article><h3>{p['title']}</h3>{paras}</article>")
     else:
@@ -421,15 +454,15 @@ async def _assemble(mission_id: int, mview: dict) -> None:
             if intro:
                 article_html_parts.append(f"<p class=chapo>{intro}</p>")
             for p in [x for x in parts if x["section_type"] == s]:
-                paras = "".join(f"<p>{q}</p>"
-                                for q in (p["content"] or "").split("\n\n") if q.strip())
+                paras = _md_html(p["content"] or "")
                 article_html_parts.append(
                     f"<article><h3>{p['n']}. {p['title']}</h3>"
                     f"<p class=meta>{p['agent']}"
                     + (f" — {p['score']}/10" if p["score"] is not None else "")
                     + f"</p>{paras}</article>")
     if data.get("conclusion"):
-        article_html_parts.append(f"<h2>Conclusion</h2><p>{data['conclusion']}</p>")
+        article_html_parts.append(
+            f"<h2>Conclusion</h2>{_md_html(data['conclusion'])}")
     sources = research.sources_for(mission_id, limit=30)
     if sources and not creation:
         liens = "".join(
